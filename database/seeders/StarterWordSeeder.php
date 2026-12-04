@@ -12,7 +12,7 @@ class StarterWordSeeder extends Seeder
         $words = json_decode(file_get_contents(__DIR__.'/data/starter-words.json'), true, flags: JSON_THROW_ON_ERROR);
 
         foreach ($words as $word) {
-            Word::updateOrCreate([
+            Word::shared()->updateOrCreate([
                 'english' => $word['english'],
                 'russian' => $word['russian'],
             ], $word);

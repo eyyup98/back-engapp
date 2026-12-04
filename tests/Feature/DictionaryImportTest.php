@@ -14,10 +14,15 @@ class DictionaryImportTest extends TestCase
 
     public function test_repeated_import_preserves_headword_ids_and_progress(): void
     {
-        $this->seed(StarterWordSeeder::class);
-        $existing = Word::query()->where('english', 'house')->sole();
-        $fish = Word::query()->where('english', 'fish')->sole();
         $user = User::factory()->create();
+        $personalHouse = $user->personalWords()->create(['english' => 'house', 'russian' => 'дом']);
+        $personalNeighbour = $user->personalWords()->create(['english' => 'neighbour', 'russian' => 'сосед']);
+        $personalProgress = $user->wordProgress()->create(['word_id' => $personalNeighbour->id]);
+
+        $this->seed(StarterWordSeeder::class);
+        $existing = Word::shared()->where('english', 'house')->sole();
+        $fish = Word::shared()->where('english', 'fish')->sole();
+        $this->assertNull($personalHouse->fresh()->ipa);
         $progress = $user->wordProgress()->create(['word_id' => $existing->id]);
         $progress->forceFill(['shown_count' => 3, 'learned_at' => now()])->save();
 
@@ -32,15 +37,17 @@ class DictionaryImportTest extends TestCase
             $this->artisan('engapp:words:import', ['file' => $file])
                 ->expectsOutput('1 words added, 2 existing headwords kept.')
                 ->assertSuccessful();
-            $newId = Word::query()->where('english', 'neighbour')->sole()->id;
+            $newId = Word::shared()->where('english', 'neighbour')->sole()->id;
 
             $this->artisan('engapp:words:import', ['file' => $file])
                 ->expectsOutput('0 words added, 3 existing headwords kept.')
                 ->assertSuccessful();
 
-            $this->assertDatabaseCount('words', 21);
+            $this->assertDatabaseCount('words', 23);
             $this->assertSame($existing->russian, $existing->fresh()->russian);
-            $this->assertSame($newId, Word::query()->where('english', 'neighbour')->sole()->id);
+            $this->assertSame($newId, Word::shared()->where('english', 'neighbour')->sole()->id);
+            $this->assertSame($personalNeighbour->id, $personalProgress->fresh()->word_id);
+            $this->assertNull($personalNeighbour->fresh()->ipa);
             $this->assertSame($existing->id, $progress->fresh()->word_id);
             $this->assertSame(3, (int) $progress->fresh()->shown_count);
             $this->assertNotNull($progress->fresh()->learned_at);

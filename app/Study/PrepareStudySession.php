@@ -15,7 +15,7 @@ final class PrepareStudySession
     {
         return DB::transaction(function () use ($user, $mode, $reviewSettings, $wordLimit): StudySession {
             $user = User::query()->lockForUpdate()->findOrFail($user->id);
-            $progress = $user->wordProgress();
+            $progress = $user->wordProgress()->forVisibleWords($user);
             $activeProgress = (clone $progress)->whereNull('learned_at')->with('word');
             if ($wordLimit !== null) {
                 $activeProgress->orderBy('shown_count')->orderBy('last_shown_at')->orderBy('word_id')->limit($wordLimit);
@@ -59,8 +59,8 @@ final class PrepareStudySession
                 $reviewsAfter[$position] = [$item, $fixedDirection ?? $this->reviewDirection($item)];
             }
 
-            $options = new AnswerOptions(Word::query()->orderBy('frequency_rank')->orderBy('id')->get());
-            $familiar = $user->wordProgress()->where('shown_count', '>', 0)->pluck('word_id')
+            $options = new AnswerOptions(Word::visibleTo($user)->orderBy('frequency_rank')->orderBy('id')->get());
+            $familiar = (clone $progress)->where('shown_count', '>', 0)->pluck('word_id')
                 ->mapWithKeys(fn (int $id) => [$id => true])->all();
             $cards = [];
             foreach ($learning as $index => [$item, $direction]) {

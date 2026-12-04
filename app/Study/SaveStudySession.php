@@ -28,7 +28,8 @@ final class SaveStudySession
             }
 
             $cards = collect($session->cards)->keyBy('id');
-            $progress = $user->wordProgress()->whereIn('word_id', $cards->pluck('word.id')->unique())
+            $progress = $user->wordProgress()->forVisibleWords($user, includeDeleted: true)
+                ->whereIn('word_id', $cards->pluck('word.id')->unique())
                 ->get()->keyBy('word_id');
             $summary = [
                 'session_id' => $session->id,

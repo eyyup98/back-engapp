@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -26,6 +27,11 @@ class UserWordProgress extends Model
     public function word(): BelongsTo
     {
         return $this->belongsTo(Word::class);
+    }
+
+    public function scopeForVisibleWords(Builder $query, User $user, bool $includeDeleted = false): Builder
+    {
+        return $query->whereHas('word', fn (Builder $words) => $words->withTrashed($includeDeleted)->visibleTo($user));
     }
 
     public function isAfterStatusChange(CarbonImmutable $time): bool

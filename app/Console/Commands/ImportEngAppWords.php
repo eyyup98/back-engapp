@@ -124,7 +124,7 @@ class ImportEngAppWords extends Command
 
     private function insertNewWords(array $words): int
     {
-        $existing = Word::query()->pluck('english')
+        $existing = Word::shared()->pluck('english')
             ->mapWithKeys(fn (string $english): array => [strtolower($english) => true])
             ->all();
         $newWords = array_diff_key($words, $existing);
