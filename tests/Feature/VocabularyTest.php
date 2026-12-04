@@ -82,6 +82,45 @@ class VocabularyTest extends TestCase
             ->assertJsonValidationErrors(['status']);
     }
 
+    public function test_progress_counts_cover_all_levels_and_only_the_current_users_learned_words(): void
+    {
+        $house = $this->word('house', 'дом', 1, 'A0');
+        $garden = $this->word('garden', 'сад', 2, 'A0');
+        $window = $this->word('window', 'окно', 3);
+        $rue = $this->word('rue', 'сожалеть', 4, 'C2');
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+        $user->wordProgress()->create(['word_id' => $house->id])->forceFill(['learned_at' => now()])->save();
+        $user->wordProgress()->create(['word_id' => $garden->id]);
+        $user->wordProgress()->create(['word_id' => $window->id])->forceFill(['learned_at' => now()])->save();
+        $other->wordProgress()->create(['word_id' => $rue->id])->forceFill(['learned_at' => now()])->save();
+
+        $expected = [
+            ['level' => 'A0', 'total_count' => 2, 'learned_count' => 1],
+            ['level' => 'A1', 'total_count' => 1, 'learned_count' => 1],
+            ['level' => 'A2', 'total_count' => 0, 'learned_count' => 0],
+            ['level' => 'B1', 'total_count' => 0, 'learned_count' => 0],
+            ['level' => 'B2', 'total_count' => 0, 'learned_count' => 0],
+            ['level' => 'C1', 'total_count' => 0, 'learned_count' => 0],
+            ['level' => 'C2', 'total_count' => 1, 'learned_count' => 0],
+        ];
+        $this->actingAs($user)->getJson('/api/study-words?page=2&level=C2&status=new&search=absent')
+            ->assertOk()->assertJsonCount(0, 'data')
+            ->assertJsonPath('active_count', 1)
+            ->assertJsonPath('learned_count', 2)
+            ->assertJsonPath('level_counts', $expected);
+
+        $this->postJson("/api/study-words/{$house->id}/relearn")->assertOk();
+        $expected[0]['learned_count'] = 0;
+        $this->getJson('/api/study-words')
+            ->assertOk()->assertJsonPath('active_count', 2)->assertJsonPath('learned_count', 1)
+            ->assertJsonPath('level_counts', $expected);
+
+        $this->actingAs($other)->getJson('/api/study-words')
+            ->assertOk()->assertJsonPath('level_counts.1.learned_count', 0)
+            ->assertJsonPath('level_counts.6.learned_count', 1);
+    }
+
     private function word(string $english, string $russian, int $rank, string $level = 'A1'): Word
     {
         return Word::create([

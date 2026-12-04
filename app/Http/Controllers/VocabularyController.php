@@ -54,12 +54,13 @@ class VocabularyController extends Controller
 
     public function progress(Request $request): JsonResponse
     {
-        $words = $request->user()->wordProgress()
+        $user = $request->user();
+        $words = $user->wordProgress()
             ->with('word')
             ->orderBy('id')
             ->paginate(30);
 
-        return response()->json([...$words->toArray(), ...$this->totals($request->user())]);
+        return response()->json([...$words->toArray(), ...$this->progressCounts($user)]);
     }
 
     public function store(Request $request): JsonResponse
@@ -117,6 +118,35 @@ class VocabularyController extends Controller
         });
 
         return response()->json($result);
+    }
+
+    private function progressCounts(User $user): array
+    {
+        $progress = $user->wordProgress()->select('word_id', 'learned_at');
+        $counts = Word::query()
+            ->leftJoinSub($progress, 'progress', 'progress.word_id', '=', 'words.id')
+            ->select('words.level')
+            ->selectRaw('count(*) as total_count, count(progress.word_id) as added_count, count(progress.learned_at) as learned_count')
+            ->groupBy('words.level')
+            ->get()
+            ->keyBy('level');
+
+        $learned = (int) $counts->sum('learned_count');
+        $levelCounts = array_map(static function (string $level) use ($counts): array {
+            $row = $counts->get($level);
+
+            return [
+                'level' => $level,
+                'total_count' => (int) ($row?->total_count ?? 0),
+                'learned_count' => (int) ($row?->learned_count ?? 0),
+            ];
+        }, Word::LEVELS);
+
+        return [
+            'active_count' => (int) $counts->sum('added_count') - $learned,
+            'learned_count' => $learned,
+            'level_counts' => $levelCounts,
+        ];
     }
 
     private function totals(User $user): array
