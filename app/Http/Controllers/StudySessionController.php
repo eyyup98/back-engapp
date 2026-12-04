@@ -14,13 +14,14 @@ class StudySessionController extends Controller
     {
         $input = $request->validate([
             'mode' => ['required', Rule::in(['ru', 'en', 'mixed'])],
+            'word_limit' => ['nullable', 'integer:strict', 'min:1'],
             'reviews' => ['sometimes', 'array:min_gap,max_gap,horizon', 'required_array_keys:min_gap,max_gap,horizon'],
             'reviews.min_gap' => ['integer', 'min:1'],
             'reviews.max_gap' => ['integer', 'gte:reviews.min_gap'],
             'reviews.horizon' => ['integer', 'min:1'],
         ]);
         $settings = array_map(intval(...), $input['reviews'] ?? config('study.reviews'));
-        $session = $prepare->create($request->user(), $input['mode'], $settings);
+        $session = $prepare->create($request->user(), $input['mode'], $settings, $input['word_limit'] ?? null);
 
         return response()->json([
             'id' => $session->id,

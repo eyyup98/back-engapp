@@ -11,12 +11,16 @@ use Illuminate\Validation\ValidationException;
 
 final class PrepareStudySession
 {
-    public function create(User $user, string $mode, array $reviewSettings): StudySession
+    public function create(User $user, string $mode, array $reviewSettings, ?int $wordLimit = null): StudySession
     {
-        return DB::transaction(function () use ($user, $mode, $reviewSettings): StudySession {
+        return DB::transaction(function () use ($user, $mode, $reviewSettings, $wordLimit): StudySession {
             $user = User::query()->lockForUpdate()->findOrFail($user->id);
             $progress = $user->wordProgress();
-            $active = (clone $progress)->whereNull('learned_at')->with('word')->get()->shuffle();
+            $activeProgress = (clone $progress)->whereNull('learned_at')->with('word');
+            if ($wordLimit !== null) {
+                $activeProgress->orderBy('shown_count')->orderBy('last_shown_at')->orderBy('word_id')->limit($wordLimit);
+            }
+            $active = $activeProgress->get()->shuffle();
             if ($active->isEmpty()) {
                 throw ValidationException::withMessages(['words' => 'Add words to study before starting a session.']);
             }
