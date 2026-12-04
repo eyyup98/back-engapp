@@ -1,0 +1,47 @@
+{
+  "downloads": {
+    "cefrj": {
+      "file": "CEFRJ_wordlist_ver1.6.zip",
+      "url": "https://cefr-j.org/data/CEFRJ_wordlist_ver1.6.zip",
+      "sha256": "c837d2c00ab8954ed8db48e79afd8ef37099570295fec36950dbf9322303a37a"
+    },
+    "octanove": {
+      "file": "octanove-vocabulary-profile-c1c2-1.0.csv",
+      "url": "https://raw.githubusercontent.com/openlanguageprofiles/olp-en-cefrj/d4e45b75b38f27b30dfc5c44d8c571aec7e7092f/octanove-vocabulary-profile-c1c2-1.0.csv",
+      "sha256": "18c33a407f2f89f7b8de9671c6d45fe3ea0bce45e7d2d7dcaab48d73e0f7b380"
+    },
+    "freedict": {
+      "file": "freedict-eng-rus-2026.11.26.src.tar.xz",
+      "url": "https://download.freedict.org/dictionaries/eng-rus/2026.11.26/freedict-eng-rus-2026.11.26.src.tar.xz",
+      "sha256": "3dde3efc9282f5f06d97d1dee80886cc9883a5fba1d06790c4c265d0b9f7f144"
+    },
+    "ipa-dict": {
+      "file": "ipa-dict-en_US.txt",
+      "url": "https://raw.githubusercontent.com/open-dict-data/ipa-dict/972cd67dd5f96bc5660e28070cde26e3928abcd7/data/en_US.txt",
+      "sha256": "2af6f154a5c363275f052d1f85acedef38ed185ca9745aa4314be77f6b70de67"
+    }
+  },
+  "snapshots": {
+    "kaikki-en": {
+      "file": "kaikki-English.jsonl.gz",
+      "sha256": "9c10f545596ff542a756c8f23e1708f0c51d283c5cf20475bf5509e1c85216df"
+    },
+    "kaikki-ru": {
+      "file": "kaikki-Russian-English.jsonl.gz",
+      "sha256": "63adb6dcacabe690967be3e96cb9ba9a51631a5745e478e7218611db0af2a8b9"
+    },
+    "commons": {
+      "file": "commons.json.gz",
+      "sha256": "2188a62a53a51c5417aeb7811b6b7c8e047e14c5d203bd4433b60c111aca6e28"
+    },
+    "reviewed-commons": {
+      "file": "commons-reviewed.json.gz",
+      "sha256": "4469d81290b01d44064dafb3db334d9d61fd657ae243b695409d6b6c69379ef6"
+    }
+  },
+  "wordfreq_sha256": "dffae8066b78dce0a6667cf5f58e567054f902674667090a7ac8a8a44628b05c",
+  "output": {
+    "report.json": "64695cd4a76ec9e781005c359799c7e5480160d1c254957f9ffcc1a2a07caaf1",
+    "words.jsonl": "8bbcc0eb72bba917a6c964ea12c74c7a72391a1c4d825877326ef0d04e22116d"
+  }
+}
