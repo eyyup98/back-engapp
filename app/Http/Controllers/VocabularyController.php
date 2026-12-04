@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\User;
+use App\Models\Word;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class VocabularyController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'level' => ['nullable', Rule::in(Word::LEVELS)],
+            'search' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $words = Word::query()
+            ->withExists(['progress as is_added' => fn (Builder $query) => $query->where('user_id', $request->user()->id)])
+            ->when($filters['level'] ?? null, fn (Builder $query, string $level) => $query->where('level', $level))
+            ->when(isset($filters['search']), function (Builder $query) use ($filters): void {
+                $pattern = '%'.$filters['search'].'%';
+                $query->where(fn (Builder $matches) => $matches
+                    ->whereLike('english', $pattern)
+                    ->orWhereLike('russian', $pattern));
+            })
+            ->orderBy('frequency_rank')
+            ->orderBy('id')
+            ->paginate(30);
+
+        return response()->json($words);
+    }
+
+    public function progress(Request $request): JsonResponse
+    {
+        $words = $request->user()->wordProgress()
+            ->with('word')
+            ->orderBy('id')
+            ->paginate(30);
+
+        return response()->json([...$words->toArray(), ...$this->totals($request->user())]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $selection = $request->validate([
+            'word_ids' => ['required_without:count', 'prohibits:count,level', 'array', 'list', 'min:1'],
+            'word_ids.*' => ['required', 'integer', 'distinct', 'exists:words,id'],
+            'count' => ['required_without:word_ids', 'integer', 'min:1'],
+            'level' => ['nullable', Rule::in(Word::LEVELS)],
+        ]);
+
+        $result = DB::transaction(function () use ($request, $selection): array {
+            $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
+            $available = Word::query()->whereNotIn('id', $user->wordProgress()->select('word_id'));
+
+            if (isset($selection['word_ids'])) {
+                $ids = $available->whereKey($selection['word_ids'])->orderBy('id')->pluck('id');
+            } else {
+                $available->when($selection['level'] ?? null, fn (Builder $query, string $level) => $query->where('level', $level));
+                $count = min((int) $selection['count'], $available->count());
+                $ids = $available->orderBy('frequency_rank')->orderBy('id')
+                    ->limit($count * 3)
+                    ->pluck('id')
+                    ->shuffle()
+                    ->take($count);
+            }
+
+            if ($ids->isNotEmpty()) {
+                $now = now();
+                $user->wordProgress()->insert($ids->map(fn (int $id) => [
+                    'user_id' => $user->id,
+                    'word_id' => $id,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ])->all());
+            }
+
+            return ['added_word_ids' => $ids->values()->all(), ...$this->totals($user)];
+        });
+
+        return response()->json($result);
+    }
+
+    private function totals(User $user): array
+    {
+        $counts = $user->wordProgress()->selectRaw('count(*) as total, count(learned_at) as learned')->firstOrFail();
+
+        return [
+            'active_count' => (int) $counts->total - (int) $counts->learned,
+            'learned_count' => (int) $counts->learned,
+        ];
+    }
+}

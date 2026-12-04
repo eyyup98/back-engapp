@@ -1,0 +1,558 @@
+[
+    {
+        "english": "house",
+        "russian": "дом",
+        "ipa": "/haʊ̯s/",
+        "level": "A0",
+        "frequency_rank": 189,
+        "part_of_speech": "noun",
+        "topic": "home",
+        "alternate_answers": {
+            "en": [
+                "home"
+            ]
+        },
+        "audio": {
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/5/55/En-us-house-noun.ogg/En-us-house-noun.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-house-noun.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            },
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d1/En-uk-house.ogg/En-uk-house.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-house.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            }
+        }
+    },
+    {
+        "english": "school",
+        "russian": "школа",
+        "ipa": "/skuːl/",
+        "level": "A0",
+        "frequency_rank": 191,
+        "part_of_speech": "noun",
+        "topic": "school",
+        "alternate_answers": null,
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d4/En-uk-school.ogg/En-uk-school.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-school.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/6/68/LL-Q1860_%28eng%29-Qwertygiy-school.wav/LL-Q1860_%28eng%29-Qwertygiy-school.wav.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_%28eng%29-Qwertygiy-school.wav",
+                "license": "CC0",
+                "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+                "attribution": "Speaker: Qwertygiy Recorder: Qwertygiy"
+            }
+        }
+    },
+    {
+        "english": "water",
+        "russian": "вода",
+        "ipa": "/ˈwɔː.tə/",
+        "level": "A0",
+        "frequency_rank": 288,
+        "part_of_speech": "noun",
+        "topic": "food",
+        "alternate_answers": null,
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/1/1a/En-uk-water.ogg/En-uk-water.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-water.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/5/56/LL-Q1860_%28eng%29-Nail123Real-water.wav/LL-Q1860_%28eng%29-Nail123Real-water.wav.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_%28eng%29-Nail123Real-water.wav",
+                "license": "CC0",
+                "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+                "attribution": "Speaker: Nail123Real Recorder: Nail123Real"
+            }
+        }
+    },
+    {
+        "english": "car",
+        "russian": "машина",
+        "ipa": "/kɑː/",
+        "level": "A0",
+        "frequency_rank": 338,
+        "part_of_speech": "noun",
+        "topic": "transport",
+        "alternate_answers": {
+            "ru": [
+                "автомобиль"
+            ],
+            "en": [
+                "automobile"
+            ]
+        },
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/3/31/En-uk-a_car.ogg/En-uk-a_car.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-a_car.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/0/01/En-us-car.ogg/En-us-car.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-car.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    },
+    {
+        "english": "book",
+        "russian": "книга",
+        "ipa": "/bʊk/",
+        "level": "A0",
+        "frequency_rank": 357,
+        "part_of_speech": "noun",
+        "topic": "school",
+        "alternate_answers": {
+            "ru": [
+                "книжка"
+            ]
+        },
+        "audio": {
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/3/3d/En-us-book.ogg/En-us-book.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-book.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            },
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/7/70/En-uk-book.ogg/En-uk-book.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-book.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            }
+        }
+    },
+    {
+        "english": "room",
+        "russian": "комната",
+        "ipa": "/ɹʊm/",
+        "level": "A0",
+        "frequency_rank": 410,
+        "part_of_speech": "noun",
+        "topic": "home",
+        "alternate_answers": {
+            "ru": [
+                "помещение"
+            ]
+        },
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/0/04/En-uk-room.ogg/En-uk-room.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-room.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/e/ed/LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-room.wav/LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-room.wav.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-room.wav",
+                "license": "CC BY-SA 4.0",
+                "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+                "attribution": "Speaker: Naomi Persephone Amethyst Recorder: NaomiAmethyst"
+            }
+        }
+    },
+    {
+        "english": "dog",
+        "russian": "собака",
+        "ipa": "/dɒɡ/",
+        "level": "A0",
+        "frequency_rank": 837,
+        "part_of_speech": "noun",
+        "topic": "animals",
+        "alternate_answers": {
+            "ru": [
+                "пёс"
+            ]
+        },
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/1/15/En-uk-dog.ogg/En-uk-dog.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-dog.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/e/e9/En-us-ne-dog.ogg/En-us-ne-dog.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-ne-dog.ogg",
+                "license": "CC BY-SA 4.0",
+                "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+                "attribution": "Tharthan"
+            }
+        }
+    },
+    {
+        "english": "door",
+        "russian": "дверь",
+        "ipa": "/dɔː/",
+        "level": "A0",
+        "frequency_rank": 880,
+        "part_of_speech": "noun",
+        "topic": "home",
+        "alternate_answers": null,
+        "audio": {
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/8/82/En-us-door.ogg/En-us-door.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-door.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            },
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/ce/En-uk-door.ogg/En-uk-door.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-door.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            }
+        }
+    },
+    {
+        "english": "bed",
+        "russian": "кровать",
+        "ipa": "/bɛd/",
+        "level": "A0",
+        "frequency_rank": 904,
+        "part_of_speech": "noun",
+        "topic": "home",
+        "alternate_answers": {
+            "ru": [
+                "постель"
+            ]
+        },
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/f/fa/En-uk-bed.ogg/En-uk-bed.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-bed.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/1/14/En-us-bed.ogg/En-us-bed.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-bed.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    },
+    {
+        "english": "table",
+        "russian": "стол",
+        "ipa": "/ˈteɪbl̩/",
+        "level": "A0",
+        "frequency_rank": 969,
+        "part_of_speech": "noun",
+        "topic": "home",
+        "alternate_answers": {
+            "ru": [
+                "таблица"
+            ],
+            "en": [
+                "desk"
+            ]
+        },
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/5/57/En-uk-table.ogg/En-uk-table.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-table.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/0/0b/En-us-table.ogg/En-us-table.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-table.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    },
+    {
+        "english": "train",
+        "russian": "поезд",
+        "ipa": "/ˈtɹeɪn/",
+        "level": "A0",
+        "frequency_rank": 1188,
+        "part_of_speech": "noun",
+        "topic": "transport",
+        "alternate_answers": null,
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/f/f5/En-uk-a_train.ogg/En-uk-a_train.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-a_train.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/f/f0/En-us-train.ogg/En-us-train.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-train.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    },
+    {
+        "english": "fish",
+        "russian": "рыба",
+        "ipa": "/fɪʃ/",
+        "level": "A0",
+        "frequency_rank": 1351,
+        "part_of_speech": "noun",
+        "topic": "animals",
+        "alternate_answers": null,
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/f/f8/En-uk-fish.ogg/En-uk-fish.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-fish.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/3/3e/En-us-fish.ogg/En-us-fish.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-fish.ogg",
+                "license": "Public domain"
+            }
+        }
+    },
+    {
+        "english": "bus",
+        "russian": "автобус",
+        "ipa": "/bʌs/",
+        "level": "A0",
+        "frequency_rank": 1568,
+        "part_of_speech": "noun",
+        "topic": "transport",
+        "alternate_answers": null,
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/8/87/En-Buss.ogg/En-Buss.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-Buss.ogg",
+                "license": "CC BY-SA 4.0",
+                "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+                "attribution": "ThirteenToThirty"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/5/5e/En-us-bus.ogg/En-us-bus.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-bus.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    },
+    {
+        "english": "window",
+        "russian": "окно",
+        "ipa": "/ˈwɪndəʊ/",
+        "level": "A0",
+        "frequency_rank": 1694,
+        "part_of_speech": "noun",
+        "topic": "home",
+        "alternate_answers": null,
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/b/b7/En-uk-window.ogg/En-uk-window.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-window.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/1/16/En-us-window.ogg/En-us-window.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-window.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    },
+    {
+        "english": "cat",
+        "russian": "кошка",
+        "ipa": "/ˈkæt/",
+        "level": "A0",
+        "frequency_rank": 1727,
+        "part_of_speech": "noun",
+        "topic": "animals",
+        "alternate_answers": {
+            "ru": [
+                "кот"
+            ]
+        },
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/1/1e/En-uk-a_cat.ogg/En-uk-a_cat.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-a_cat.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/4/46/En-us-cat.ogg/En-us-cat.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-cat.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    },
+    {
+        "english": "apple",
+        "russian": "яблоко",
+        "ipa": "/ˈæpəl/",
+        "level": "A0",
+        "frequency_rank": 1795,
+        "part_of_speech": "noun",
+        "topic": "food",
+        "alternate_answers": null,
+        "audio": {
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/1/18/LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-apple.wav/LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-apple.wav.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-apple.wav",
+                "license": "CC BY-SA 4.0",
+                "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+                "attribution": "Speaker: Naomi Persephone Amethyst Recorder: NaomiAmethyst"
+            },
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c8/En-uk-apple.ogg/En-uk-apple.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-apple.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            }
+        }
+    },
+    {
+        "english": "chair",
+        "russian": "стул",
+        "ipa": "/t͡ʃɛə/",
+        "level": "A0",
+        "frequency_rank": 2081,
+        "part_of_speech": "noun",
+        "topic": "home",
+        "alternate_answers": {
+            "ru": [
+                "кресло"
+            ],
+            "en": [
+                "seat"
+            ]
+        },
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/1/11/En-uk-chair.ogg/En-uk-chair.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-chair.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/8/8b/En-us-chair.ogg/En-us-chair.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-chair.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    },
+    {
+        "english": "milk",
+        "russian": "молоко",
+        "ipa": "/mɪlk/",
+        "level": "A0",
+        "frequency_rank": 2237,
+        "part_of_speech": "noun",
+        "topic": "food",
+        "alternate_answers": null,
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/1/11/En-uk-milk.ogg/En-uk-milk.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-milk.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/6/64/En-us-milk.ogg/En-us-milk.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-milk.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    },
+    {
+        "english": "bread",
+        "russian": "хлеб",
+        "ipa": "/bɹɛd/",
+        "level": "A0",
+        "frequency_rank": 2996,
+        "part_of_speech": "noun",
+        "topic": "food",
+        "alternate_answers": null,
+        "audio": {
+            "en-GB": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/cc/En-uk-bread.ogg/En-uk-bread.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-uk-bread.ogg",
+                "license": "CC BY 3.0 us",
+                "license_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+                "attribution": "Association Shtooka, Judith Franck"
+            },
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/b/b9/LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-bread.wav/LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-bread.wav.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-bread.wav",
+                "license": "CC BY-SA 4.0",
+                "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+                "attribution": "Speaker: Naomi Persephone Amethyst Recorder: NaomiAmethyst"
+            }
+        }
+    },
+    {
+        "english": "pen",
+        "russian": "ручка",
+        "ipa": "/pɛn/",
+        "level": "A0",
+        "frequency_rank": 3793,
+        "part_of_speech": "noun",
+        "topic": "school",
+        "alternate_answers": null,
+        "audio": {
+            "en-US": {
+                "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/8/86/En-us-pen.ogg/En-us-pen.ogg.mp3",
+                "source": "https://commons.wikimedia.org/wiki/File:En-us-pen.ogg",
+                "license": "CC BY-SA 3.0",
+                "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "attribution": "Dvortygirl"
+            }
+        }
+    }
+]
