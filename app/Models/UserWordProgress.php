@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -25,5 +26,27 @@ class UserWordProgress extends Model
     public function word(): BelongsTo
     {
         return $this->belongsTo(Word::class);
+    }
+
+    public function isAfterStatusChange(CarbonImmutable $time): bool
+    {
+        $lastChange = $this->status_changed_at ?? $this->learned_at;
+
+        // Status timestamps are stored to the second. The saved status wins ties.
+        return $lastChange === null || $time->startOfSecond()->greaterThan($lastChange);
+    }
+
+    public function setLearnedStatus(bool $learned, CarbonImmutable $time): bool
+    {
+        $this->status_changed_at = $time;
+        if ($learned === ($this->learned_at !== null)) {
+            return false;
+        }
+
+        $this->learned_at = $learned ? $time : null;
+        $this->next_review_at = $learned ? $time->addDays(config('study.review_intervals.0')) : null;
+        $this->review_step = 0;
+
+        return true;
     }
 }

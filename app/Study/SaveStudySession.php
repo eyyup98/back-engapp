@@ -129,7 +129,8 @@ final class SaveStudySession
             $summary[$outcome]++;
         }
 
-        if ($card['kind'] === 'review' && $item->next_review_at !== null && $shownAt->greaterThanOrEqualTo($item->next_review_at)) {
+        if ($card['kind'] === 'review' && $item->next_review_at !== null
+            && $shownAt->greaterThanOrEqualTo($item->next_review_at) && $item->isAfterStatusChange($shownAt)) {
             $reviewedAt = $confirmedAt ?? ($outcome === 'incorrect' ? null : ($answer['at'] ?? null));
             if ($reviewedAt !== null) {
                 $intervals = config('study.review_intervals');
@@ -148,20 +149,14 @@ final class SaveStudySession
     private function applyStatus(UserWordProgress $item, array $action, array &$summary): void
     {
         $time = CarbonImmutable::parse($action['at']);
-        if ($item->status_changed_at !== null && $time->lessThan($item->status_changed_at)) {
+        if (! $item->isAfterStatusChange($time)) {
             return;
         }
 
-        $item->status_changed_at = $time;
         $learned = $action['type'] === 'learned';
-        if ($learned === ($item->learned_at !== null)) {
-            return;
+        if ($item->setLearnedStatus($learned, $time)) {
+            $summary[$learned ? 'learned' : 'relearning']++;
         }
-
-        $item->learned_at = $learned ? $time : null;
-        $item->next_review_at = $learned ? $time->addDays(config('study.review_intervals.0')) : null;
-        $item->review_step = 0;
-        $summary[$learned ? 'learned' : 'relearning']++;
     }
 
     private function normalizePresentation(array $value): array

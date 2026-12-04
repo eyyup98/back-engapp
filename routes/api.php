@@ -20,6 +20,7 @@ Route::middleware('web')->group(function () {
         Route::get('/words', [VocabularyController::class, 'index']);
         Route::get('/study-words', [VocabularyController::class, 'progress']);
         Route::post('/study-words', [VocabularyController::class, 'store']);
+        Route::post('/study-words/{wordId}/relearn', [VocabularyController::class, 'relearn'])->whereNumber('wordId');
 
         Route::post('/study-sessions', [StudySessionController::class, 'store']);
         Route::post('/study-sessions/{session}/completion', [StudySessionController::class, 'complete'])->whereUuid('session');

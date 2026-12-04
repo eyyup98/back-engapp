@@ -103,6 +103,22 @@ class VocabularyController extends Controller
         return response()->json($result);
     }
 
+    public function relearn(Request $request, string $wordId): JsonResponse
+    {
+        $result = DB::transaction(function () use ($request, $wordId): array {
+            $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
+            $progress = $user->wordProgress()->where('word_id', $wordId)->firstOrFail();
+            if ($progress->learned_at !== null) {
+                $progress->setLearnedStatus(false, now()->toImmutable());
+                $progress->save();
+            }
+
+            return ['word_id' => $progress->word_id, 'status' => 'learning', ...$this->totals($user)];
+        });
+
+        return response()->json($result);
+    }
+
     private function totals(User $user): array
     {
         $counts = $user->wordProgress()->selectRaw('count(*) as total, count(learned_at) as learned')->firstOrFail();
