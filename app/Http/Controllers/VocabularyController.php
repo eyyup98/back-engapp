@@ -17,10 +17,26 @@ class VocabularyController extends Controller
         $filters = $request->validate([
             'level' => ['nullable', Rule::in(Word::LEVELS)],
             'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'string', Rule::in(['new', 'learning', 'learned'])],
         ]);
 
+        $progress = $request->user()->wordProgress()->select('word_id', 'learned_at');
+        $statusExpression = <<<'SQL'
+            case
+                when progress.word_id is null then 'new'
+                when progress.learned_at is null then 'learning'
+                else 'learned'
+            end
+            SQL;
+
         $words = Word::query()
-            ->withExists(['progress as is_added' => fn (Builder $query) => $query->where('user_id', $request->user()->id)])
+            ->leftJoinSub($progress, 'progress', 'progress.word_id', '=', 'words.id')
+            ->select('words.*')
+            ->selectRaw('progress.word_id is not null as is_added')
+            ->selectRaw("$statusExpression as status")
+            ->withCasts(['is_added' => 'boolean'])
+            ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query
+                ->whereRaw("$statusExpression = ?", [$status]))
             ->when($filters['level'] ?? null, fn (Builder $query, string $level) => $query->where('level', $level))
             ->when(isset($filters['search']), function (Builder $query) use ($filters): void {
                 $pattern = '%'.$filters['search'].'%';
@@ -30,7 +46,8 @@ class VocabularyController extends Controller
             })
             ->orderBy('frequency_rank')
             ->orderBy('id')
-            ->paginate(30);
+            ->paginate(30)
+            ->appends($filters);
 
         return response()->json($words);
     }
