@@ -30,7 +30,13 @@ class SessionTest extends TestCase
             'email' => 'LEARNER@example.com',
             'password' => 'example-test-password',
         ])->assertOk()->assertExactJson([
-            'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'can_sync_english_galaxy' => false],
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'can_sync_english_galaxy' => false,
+                'study_settings' => ['methods' => ['ru_card', 'en_card'], 'accent' => 'en-GB'],
+            ],
         ]);
         $this->getJson('/api/me')->assertOk()->assertJsonPath('user.id', $user->id);
         $this->postJson('/api/logout')->assertNoContent();

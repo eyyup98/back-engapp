@@ -42,7 +42,7 @@ final class SaveStudySession
                 'relearning' => 0,
             ];
             $previousCard = 0;
-            $removedFromLearning = [];
+            $learnedWords = [];
             foreach ($history['presentations'] as $index => $presentation) {
                 $card = $cards->get($presentation['card_id']);
                 $field = "presentations.{$index}";
@@ -54,13 +54,13 @@ final class SaveStudySession
                 if ($item === null) {
                     $this->invalid($field.'.card_id', 'This word is unavailable.');
                 }
-                if ($card['kind'] === 'learning' && isset($removedFromLearning[$item->word_id])) {
-                    $this->invalid($field.'.card_id', 'Skip remaining learning cards after marking a word as learned.');
+                if (isset($learnedWords[$item->word_id])) {
+                    $this->invalid($field.'.card_id', 'Skip remaining cards after marking a word as learned.');
                 }
 
                 $this->apply($item, $card, $presentation, $field, $summary);
                 if (($presentation['action']['type'] ?? null) === 'learned') {
-                    $removedFromLearning[$item->word_id] = true;
+                    $learnedWords[$item->word_id] = true;
                 }
                 $previousCard = $presentation['card_id'];
             }
@@ -82,6 +82,7 @@ final class SaveStudySession
         $answer = $presentation['answer'];
         $revealedAt = $presentation['revealed_at'];
         $confirmedAt = $presentation['confirmed_at'];
+        $correctedTiles = $presentation['corrected_tiles'] ?? null;
         $action = $presentation['action'];
 
         foreach ([
@@ -96,12 +97,8 @@ final class SaveStudySession
 
         $outcome = null;
         if ($answer !== null) {
-            if (! in_array($answer['option_id'], array_column($card['options'], 'id'), true)) {
-                $this->invalid($field.'.answer.option_id', 'The answer does not belong to this card.');
-            }
-
             $outcome = match (true) {
-                $answer['option_id'] !== $card['answer_id'] => 'incorrect',
+                ! $this->isCorrect($card, $answer, $field) => 'incorrect',
                 $revealedAt !== null && CarbonImmutable::parse($revealedAt)->lessThanOrEqualTo($answer['at']) => 'hinted',
                 default => 'correct',
             };
@@ -110,6 +107,14 @@ final class SaveStudySession
         if ($confirmedAt !== null && ($outcome !== 'incorrect'
             || CarbonImmutable::parse($confirmedAt)->lessThan($answer['at']))) {
             $this->invalid($field.'.confirmed_at', 'Confirmations must follow an incorrect answer.');
+        }
+
+        $spelling = $card['spelling'] ?? null;
+        if ($correctedTiles !== null || ($spelling !== null && $confirmedAt !== null)) {
+            if ($spelling === null || $confirmedAt === null || $correctedTiles === null
+                || Spelling::assemble($spelling, $correctedTiles) !== $card['word']['english']) {
+                $this->invalid($field.'.corrected_tiles', 'The correction must spell the answer with tiles from this card.');
+            }
         }
 
         if ($action !== null && $action['type'] !== ($card['kind'] === 'review' ? 'relearn' : 'learned')) {
@@ -147,6 +152,26 @@ final class SaveStudySession
         $item->save();
     }
 
+    private function isCorrect(array $card, array $answer, string $field): bool
+    {
+        if (isset($card['spelling'])) {
+            $text = isset($answer['tile_ids']) && ! isset($answer['option_id'])
+                ? Spelling::assemble($card['spelling'], $answer['tile_ids']) : null;
+            if ($text === null) {
+                $this->invalid($field.'.answer.tile_ids', 'Use each tile from this card once.');
+            }
+
+            return $text === $card['word']['english'];
+        }
+
+        $option = $answer['option_id'] ?? null;
+        if (isset($answer['tile_ids']) || ! in_array($option, array_column($card['options'], 'id'), true)) {
+            $this->invalid($field.'.answer.option_id', 'The answer does not belong to this card.');
+        }
+
+        return $option === $card['answer_id'];
+    }
+
     private function applyStatus(UserWordProgress $item, array $action, array &$summary): void
     {
         $time = CarbonImmutable::parse($action['at']);
@@ -165,20 +190,34 @@ final class SaveStudySession
         $answer = $value['answer'] ?? null;
         $action = $value['action'] ?? null;
 
-        return [
+        $normalizedAnswer = null;
+        if ($answer !== null) {
+            $normalizedAnswer = [];
+            if (isset($answer['option_id'])) {
+                $normalizedAnswer['option_id'] = (int) $answer['option_id'];
+            }
+            if (isset($answer['tile_ids'])) {
+                $normalizedAnswer['tile_ids'] = array_map(intval(...), $answer['tile_ids']);
+            }
+            $normalizedAnswer['at'] = $this->normalizeTime($answer['at']);
+        }
+
+        $normalized = [
             'card_id' => (int) $value['card_id'],
             'shown_at' => $this->normalizeTime($value['shown_at']),
             'revealed_at' => $this->normalizeTime($value['revealed_at'] ?? null),
-            'answer' => $answer === null ? null : [
-                'option_id' => (int) $answer['option_id'],
-                'at' => $this->normalizeTime($answer['at']),
-            ],
+            'answer' => $normalizedAnswer,
             'confirmed_at' => $this->normalizeTime($value['confirmed_at'] ?? null),
             'action' => $action === null ? null : [
                 'type' => $action['type'],
                 'at' => $this->normalizeTime($action['at']),
             ],
         ];
+        if (isset($value['corrected_tiles'])) {
+            $normalized['corrected_tiles'] = array_map(intval(...), $value['corrected_tiles']);
+        }
+
+        return $normalized;
     }
 
     private function normalizeTime(?string $value): ?string

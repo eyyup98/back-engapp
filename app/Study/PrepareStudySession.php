@@ -11,36 +11,43 @@ use Illuminate\Validation\ValidationException;
 
 final class PrepareStudySession
 {
-    public function create(User $user, string $mode, array $reviewSettings, ?int $wordLimit = null): StudySession
+    /** @return array{session: StudySession, accent: string} */
+    public function create(User $user, ?string $mode, array $reviewSettings, ?int $wordLimit = null): array
     {
-        return DB::transaction(function () use ($user, $mode, $reviewSettings, $wordLimit): StudySession {
+        return DB::transaction(function () use ($user, $mode, $reviewSettings, $wordLimit): array {
             $user = User::query()->lockForUpdate()->findOrFail($user->id);
+            $settings = $user->resolvedStudySettings();
+            $methods = array_map(StudyMethod::from(...), $mode === null ? $settings['methods'] : StudyMethod::fromLegacyMode($mode));
+            if ($methods === []) {
+                throw ValidationException::withMessages(['methods' => 'Включите хотя бы один способ обучения.']);
+            }
+
             $progress = $user->wordProgress()->forVisibleWords($user);
             $activeProgress = (clone $progress)->whereNull('learned_at')->with('word');
             if ($wordLimit !== null) {
                 $activeProgress->orderBy('shown_count')->orderBy('last_shown_at')->orderBy('word_id')->limit($wordLimit);
             }
-            $active = $activeProgress->get()->shuffle();
+            $active = $activeProgress->get();
             if ($active->isEmpty()) {
                 throw ValidationException::withMessages(['words' => 'Add words to study before starting a session.']);
             }
 
-            $fixedDirection = match ($mode) {
-                'ru' => Direction::RussianToEnglish,
-                'en' => Direction::EnglishToRussian,
-                'mixed' => null,
-            };
-
             $learning = [];
-            $reverse = [];
-            foreach ($active as $item) {
-                $direction = $fixedDirection ?? Direction::cases()[random_int(0, 1)];
-                $learning[] = [$item, $direction];
-                if ($mode === 'mixed') {
-                    $reverse[] = [$item, $direction->opposite()];
+            foreach ($methods as $method) {
+                $missing = $active->filter(fn (UserWordProgress $item) => ! $method->availableFor($item->word));
+                if ($missing->isNotEmpty()) {
+                    $words = $missing->pluck('word.english')->implode(', ');
+                    $message = $method === StudyMethod::Listening
+                        ? "Для аудирования нет озвучки у слов $words."
+                        : "Для составления слова нужны буквы или цифры. Проверьте карточки $words.";
+                    throw ValidationException::withMessages(['words' => $message]);
+                }
+
+                foreach ($active as $item) {
+                    $learning[] = [$item, $method];
                 }
             }
-            $learning = [...$learning, ...$reverse];
+            shuffle($learning);
             $learningCount = count($learning);
 
             $learned = (clone $progress)->whereNotNull('learned_at');
@@ -55,23 +62,38 @@ final class PrepareStudySession
                 ->orderBy('next_review_at')->orderBy('id')->limit($reviewCount)->with('word')->get();
             $reviewsAfter = [];
             foreach ($due as $index => $item) {
+                $available = collect($methods)->filter(fn (StudyMethod $method) => $method->availableFor($item->word));
+                if ($available->isEmpty()) {
+                    continue;
+                }
+                $direction = $this->reviewDirection($item);
+                $method = $available->first(fn (StudyMethod $method) => $method->direction() === $direction) ?? $available->first();
                 $position = (int) ceil(($index + 1) * $learningCount / $due->count());
-                $reviewsAfter[$position] = [$item, $fixedDirection ?? $this->reviewDirection($item)];
+                $reviewsAfter[$position] = [$item, $method];
             }
 
-            $options = new AnswerOptions(Word::visibleTo($user)->orderBy('frequency_rank')->orderBy('id')->get());
+            $options = $methods === [StudyMethod::Spelling]
+                ? null
+                : new AnswerOptions(Word::visibleTo($user)->orderBy('frequency_rank')->orderBy('id')->get());
             $familiar = (clone $progress)->where('shown_count', '>', 0)->pluck('word_id')
                 ->mapWithKeys(fn (int $id) => [$id => true])->all();
             $cards = [];
-            foreach ($learning as $index => [$item, $direction]) {
-                $cards[] = $this->card(count($cards) + 1, $item, $direction, 'learning', $options, $familiar);
+            foreach ($learning as $index => [$item, $method]) {
+                $cards[] = $this->card(count($cards) + 1, $item, $method, 'learning', $options, $familiar);
                 if (isset($reviewsAfter[$index + 1])) {
-                    [$review, $reviewDirection] = $reviewsAfter[$index + 1];
-                    $cards[] = $this->card(count($cards) + 1, $review, $reviewDirection, 'review', $options, $familiar);
+                    [$review, $reviewMethod] = $reviewsAfter[$index + 1];
+                    $cards[] = $this->card(count($cards) + 1, $review, $reviewMethod, 'review', $options, $familiar);
                 }
             }
 
-            return $user->studySessions()->create(['mode' => $mode, 'cards' => $cards]);
+            if ($mode === null && $user->study_settings === null) {
+                $user->forceFill(['study_settings' => $settings])->save();
+            }
+
+            return [
+                'session' => $user->studySessions()->create(['mode' => $mode ?? 'methods', 'cards' => $cards]),
+                'accent' => $settings['accent'],
+            ];
         });
     }
 
@@ -90,19 +112,26 @@ final class PrepareStudySession
     private function card(
         int $id,
         UserWordProgress $item,
-        Direction $direction,
+        StudyMethod $method,
         string $kind,
-        AnswerOptions $options,
+        ?AnswerOptions $options,
         array $familiar,
     ): array {
-        return [
+        $direction = $method->direction();
+        $card = [
             'id' => $id,
             'kind' => $kind,
+            'method' => $method->value,
             'direction' => $direction->value,
             'word' => $item->word->only(['id', 'english', 'russian', 'ipa', 'level', 'audio']),
-            'prompt' => $direction->prompt($item->word),
-            'options' => $options->for($item->word, $direction, $item->shown_count === 0 ? $familiar : []),
+            'prompt' => $method === StudyMethod::Listening ? '' : $direction->prompt($item->word),
+            'options' => $method === StudyMethod::Spelling ? [] : $options->for($item->word, $direction, $item->shown_count === 0 ? $familiar : []),
             'answer_id' => $item->word_id,
         ];
+        if ($method === StudyMethod::Spelling) {
+            $card['spelling'] = Spelling::make($item->word->english);
+        }
+
+        return $card;
     }
 }

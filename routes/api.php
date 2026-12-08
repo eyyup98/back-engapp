@@ -5,6 +5,7 @@ use App\Http\Controllers\EnglishGalaxySyncController;
 use App\Http\Controllers\PersonalWordAudioController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\StudySessionController;
+use App\Http\Controllers\StudySettingsController;
 use App\Http\Controllers\VocabularyController;
 use Illuminate\Support\Facades\Route;
 
@@ -32,6 +33,7 @@ Route::middleware('web')->group(function () {
         Route::post('/study-words', [VocabularyController::class, 'store']);
         Route::post('/study-words/{wordId}/relearn', [VocabularyController::class, 'relearn'])->whereNumber('wordId');
 
+        Route::patch('/study-settings', [StudySettingsController::class, 'update']);
         Route::post('/study-sessions', [StudySessionController::class, 'store']);
         Route::post('/study-sessions/{session}/completion', [StudySessionController::class, 'complete'])->whereUuid('session');
     });

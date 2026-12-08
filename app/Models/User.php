@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Study\StudyMethod;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -38,6 +39,18 @@ class User extends Authenticatable
         return $this->id === config('services.english_galaxy.sync_user_id');
     }
 
+    public function resolvedStudySettings(): array
+    {
+        if ($this->study_settings !== null) {
+            return $this->study_settings;
+        }
+
+        $legacyMode = $this->studySessions()->whereIn('mode', ['ru', 'en', 'mixed'])
+            ->latest()->orderByDesc('id')->value('mode');
+
+        return ['methods' => StudyMethod::fromLegacyMode($legacyMode), 'accent' => 'en-GB'];
+    }
+
     /**
      * Get the attributes that should be cast.
      *
@@ -49,6 +62,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'english_galaxy_token' => 'encrypted',
+            'study_settings' => 'array',
         ];
     }
 }

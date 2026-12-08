@@ -41,6 +41,7 @@ class SessionController extends Controller
 
         return response()->json(['user' => $user->only(['id', 'name', 'email']) + [
             'can_sync_english_galaxy' => $user->canSyncEnglishGalaxy(),
+            'study_settings' => $user->resolvedStudySettings(),
         ]]);
     }
 
