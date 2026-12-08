@@ -26,7 +26,7 @@ class DictionaryClient
         ])->withUserAgent(self::USER_AGENT)->withToken($token)
             ->withOptions(['version' => '1.1'])->withoutRedirecting()->connectTimeout(10)->timeout(30);
 
-        $words = [];
+        $words = $pages = [];
         $total = $lastPage = null;
         for ($page = 1; $page <= ($lastPage ?? 1); $page++) {
             try {
@@ -38,10 +38,14 @@ class DictionaryClient
             }
 
             if (! $response->ok()) {
-                throw new RuntimeException("English Galaxy, страница {$page}: HTTP {$response->status()}.");
+                throw new DictionaryRequestFailed($page, $response->status());
             }
 
             $data = $this->validatePage($response->json(), $page);
+            if (str_contains($response->body(), $token)) {
+                throw new RuntimeException("English Galaxy, страница {$page}: ответ содержит данные авторизации.");
+            }
+            $pages[$page] = $response->body();
             $pagination = $data['pagination'];
             $total ??= (int) $pagination['total'];
             $lastPage ??= (int) $pagination['lastPage'];
@@ -68,7 +72,7 @@ class DictionaryClient
             throw new RuntimeException(sprintf('English Galaxy: неполная выборка. Ожидалось %d карточек, получено %d.', $total, count($words)));
         }
 
-        return array_values($words);
+        return ['words' => array_values($words), 'pages' => $pages];
     }
 
     private function validatePage(mixed $body, int $page): array
@@ -86,9 +90,9 @@ class DictionaryClient
             'words.*.word' => ['required', 'string'],
             'words.*.translation' => ['required', 'string'],
             'words.*.transcription' => ['nullable', 'string'],
+            'words.*.level' => ['nullable'],
             'words.*.translations' => ['nullable', 'array', 'list'],
             'words.*.translations.*' => ['string'],
-            'words.*.isFavorite' => ['required', 'boolean'],
             'words.*.studyProgress' => ['nullable', 'integer'],
             'words.*.repeated' => ['nullable', 'integer'],
             'words.*.audio' => ['nullable', 'array', 'list'],

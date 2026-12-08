@@ -2,11 +2,10 @@
 
 namespace App\EnglishGalaxy;
 
-use App\Models\User;
+use App\Models\Word;
 use App\Study\SavePersonalWord;
-use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Cache\DatabaseLock;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -15,89 +14,91 @@ use Throwable;
 
 final class WordImporter
 {
-    public const TABLE = 'english_galaxy_word_links';
+    public const LEGACY_LINKS = 'english_galaxy_word_links';
 
     public function __construct(private Recordings $recordings) {}
 
-    public function preview(User $user, array $words, ?string $audioDirectory = null): int
+    public function countNew(array $words): int
     {
-        $knownIds = Schema::hasTable(self::TABLE) ? $this->knownIds($user) : [];
-        $localFiles = $audioDirectory === null ? null : $this->recordings->indexDirectory($audioDirectory);
+        $ids = array_column($words, 'id');
 
-        return count($this->pending($user, $words, $knownIds, $localFiles));
+        return count($ids) - Word::shared()->withTrashed()->whereIn('english_galaxy_id', $ids)->count();
     }
 
-    public function apply(User $user, array $words, ?string $audioDirectory = null): int
+    public function transferRequired(): bool
     {
-        $localFiles = $audioDirectory === null ? null : $this->recordings->indexDirectory($audioDirectory);
+        return DB::table(self::LEGACY_LINKS.' as links')->join('words', 'words.id', '=', 'links.word_id')
+            ->where(function ($query) {
+                $query->whereNotNull('words.owner_id')->orWhereNull('words.english_galaxy_id')
+                    ->orWhereColumn('words.english_galaxy_id', '!=', 'links.english_galaxy_id');
+            })->exists();
+    }
+
+    public function apply(array $words, ?string $audioDirectory, DatabaseLock $lock): array
+    {
+        if ($this->transferRequired()) {
+            throw new RuntimeException('Сначала завершите разовый перенос каталога English Galaxy.');
+        }
+
+        $paths = $audioDirectory === null ? [] : $this->recordings->indexDirectory($audioDirectory);
         $batch = (string) Str::ulid();
         try {
-            return DB::transaction(function () use ($user, $words, $localFiles, $batch): int {
-                $lockedUser = User::query()->lockForUpdate()->findOrFail($user->id);
-                $pending = $this->pending($lockedUser, $words, $this->knownIds($lockedUser), $localFiles);
-
-                foreach ($pending as $id => $entry) {
-                    try {
-                        $word = $lockedUser->personalWords()->create($entry['fields']);
-                    } catch (UniqueConstraintViolationException $error) {
-                        throw new RuntimeException("English Galaxy ID {$id} совпадает с другой личной карточкой.", previous: $error);
+            return DB::transaction(function () use ($words, $paths, $batch, $lock): array {
+                $known = Word::shared()->withTrashed()->whereIn('english_galaxy_id', array_column($words, 'id'))
+                    ->get()->keyBy('english_galaxy_id');
+                $added = $downloaded = 0;
+                foreach ($words as $entry) {
+                    if (! $lock->isOwnedByCurrentProcess()) {
+                        throw new RuntimeException('Истекло время обновления словаря.');
                     }
-                    $this->recordings->attach($word, $entry['sources'], $entry['local_files'], $batch);
-                    DB::table(self::TABLE)->insert([
-                        'user_id' => $lockedUser->id, 'english_galaxy_id' => $id, 'word_id' => $word->id,
-                    ]);
+                    $id = (int) $entry['id'];
+                    $word = $known->get($id);
+                    if ($word === null) {
+                        $word = $this->create($entry);
+                        $added++;
+                    }
+                    if (! $word->trashed()) {
+                        $sources = $this->recordings->sources($id, $entry['audio'] ?? []);
+                        $downloaded += $this->recordings->attach($word, $sources, $paths[$id] ?? [], $batch);
+                    }
                 }
 
-                return count($pending);
+                if (! $lock->isOwnedByCurrentProcess()) {
+                    throw new RuntimeException('Истекло время обновления словаря.');
+                }
+
+                return ['added' => $added, 'downloaded_tracks' => $downloaded];
             });
         } catch (Throwable $failure) {
-            if ($localFiles !== null) {
-                Storage::disk('local')->deleteDirectory(Recordings::directory($batch));
-            }
+            Storage::disk('local')->deleteDirectory(Recordings::directory($batch));
 
             throw $failure;
         }
     }
 
-    private function knownIds(User $user): array
+    private function create(array $entry): Word
     {
-        return array_fill_keys(DB::table(self::TABLE)->where('user_id', $user->id)->pluck('english_galaxy_id')->all(), true);
-    }
-
-    private function pending(User $user, array $words, array $knownIds, ?array $localFiles): array
-    {
-        $pending = $pairs = [];
-        foreach ($words as $word) {
-            $id = $word['id'];
-            if (isset($knownIds[$id])) {
-                continue;
-            }
-
-            $ipa = trim($word['transcription'] ?? '');
-            $validator = Validator::make([
-                'english' => trim($word['word']), 'russian' => trim($word['translation']), 'ipa' => $ipa === '' ? null : $ipa,
-            ], SavePersonalWord::rules());
-            if ($validator->fails()) {
-                $field = $validator->errors()->keys()[0];
-                throw new RuntimeException("Карточка English Galaxy {$id}: поле {$field} не подходит для импорта в EngApp.");
-            }
-            $fields = $validator->validated();
-            $pair = ['english' => $fields['english'], 'russian' => $fields['russian']];
-            $key = serialize($pair);
-            if (isset($pairs[$key]) || $user->personalWords()->withTrashed()->where($pair)->exists()) {
-                throw new RuntimeException("English Galaxy ID {$id} совпадает с другой личной карточкой.");
-            }
-            $pairs[$key] = true;
-
-            $sources = $this->recordings->sources($id, $word['audio'] ?? []);
-            $paths = $localFiles === null ? null : ($localFiles[$id] ?? []);
-            if ($paths !== null && array_diff_key($sources, $paths) !== []) {
-                $missing = implode(', ', array_keys(array_diff_key($sources, $paths)));
-                throw new RuntimeException("English Galaxy ID {$id}: отсутствуют MP3 ({$missing}).");
-            }
-            $pending[$id] = ['fields' => $fields, 'sources' => $sources, 'local_files' => $paths];
+        $id = (int) $entry['id'];
+        $level = DictionaryExport::level($entry['level'] ?? null);
+        if ($level === null) {
+            throw new RuntimeException("English Galaxy ID {$id}: отсутствует исходный уровень.");
         }
 
-        return $pending;
+        $ipa = trim($entry['transcription'] ?? '');
+        $validator = Validator::make([
+            'english' => trim($entry['word']),
+            'russian' => trim($entry['translation']),
+            'ipa' => $ipa === '' ? null : $ipa,
+        ], SavePersonalWord::rules());
+        if ($validator->fails()) {
+            $field = $validator->errors()->keys()[0];
+            throw new RuntimeException("Карточка English Galaxy {$id}: поле {$field} не подходит для импорта в EngApp.");
+        }
+
+        $word = new Word($validator->validated() + ['level' => Word::LEVELS[$level - 1]]);
+        $word->english_galaxy_id = $id;
+        $word->save();
+
+        return $word;
     }
 }

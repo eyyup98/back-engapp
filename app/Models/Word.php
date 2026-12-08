@@ -26,7 +26,7 @@ class Word extends Model
         'audio',
     ];
 
-    protected $hidden = ['owner_id', 'owner_scope', 'deleted_at'];
+    protected $hidden = ['owner_id', 'owner_scope', 'catalog_scope', 'english_galaxy_id', 'deleted_at'];
 
     protected $appends = ['is_personal'];
 

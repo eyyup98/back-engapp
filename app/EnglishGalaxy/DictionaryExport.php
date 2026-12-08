@@ -12,7 +12,11 @@ class DictionaryExport
 {
     private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
-    private const CSV_HEADER = ['english_galaxy_id', 'english', 'russian', 'ipa', 'translations', 'isFavorite', 'studyProgress', 'repeated'];
+    private const LEGACY_HEADER = ['english_galaxy_id', 'english', 'russian', 'ipa', 'translations', 'isFavorite', 'studyProgress', 'repeated'];
+
+    private const CSV_HEADER = ['english_galaxy_id', 'english', 'russian', 'ipa', 'translations', 'studyProgress', 'repeated', 'level'];
+
+    private const SNAPSHOTS = 'english-galaxy/snapshots';
 
     public function read(string $directory): array
     {
@@ -50,18 +54,18 @@ class DictionaryExport
         }
         $words = [];
         try {
-            if (fgetcsv($csv, escape: '') !== self::CSV_HEADER) {
+            $header = fgetcsv($csv, escape: '');
+            if ($header !== self::CSV_HEADER && $header !== self::LEGACY_HEADER) {
                 throw new RuntimeException('Неожиданные колонки в words.csv.');
             }
             while (($row = fgetcsv($csv, escape: '')) !== false) {
-                if (count($row) !== count(self::CSV_HEADER)) {
+                if (count($row) !== count($header)) {
                     throw new RuntimeException('Неверное количество колонок в words.csv.');
                 }
-                $row = array_combine(self::CSV_HEADER, $row);
+                $row = array_combine($header, $row);
                 $id = filter_var($row['english_galaxy_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                 $card = $tracksById[$id] ?? null;
-                if ($id === false || $card === null || $card['word'] !== $row['english']
-                    || ! in_array($row['isFavorite'], ['0', '1'], true)) {
+                if ($id === false || $card === null || $card['word'] !== $row['english']) {
                     throw new RuntimeException('Выгрузки слов и аудио расходятся или содержат повторяющийся ID.');
                 }
 
@@ -70,7 +74,7 @@ class DictionaryExport
                     'word' => $row['english'],
                     'translation' => $row['russian'],
                     'transcription' => $row['ipa'],
-                    'isFavorite' => (int) $row['isFavorite'],
+                    'level' => $row['level'] ?? null,
                     'audio' => $card['audio'],
                 ];
                 unset($tracksById[$id]);
@@ -89,9 +93,49 @@ class DictionaryExport
         return $words;
     }
 
-    public function save(array $words): string
+    public function levels(string $path): array
     {
-        $directory = 'english-galaxy/'.now()->format('Ymd-His').'-'.Str::ulid();
+        if (is_dir($path)) {
+            $path .= '/levels.json';
+        }
+        if (! is_file($path) || ! is_readable($path) || ($contents = file_get_contents($path)) === false) {
+            throw new RuntimeException('Файл с уровнями недоступен.');
+        }
+        $data = json_decode($contents, true, flags: JSON_THROW_ON_ERROR);
+        $rows = $data['words'] ?? $data;
+
+        if (! is_array($rows) || ! array_is_list($rows)) {
+            throw new RuntimeException('Ожидается список записей с полями id и level.');
+        }
+
+        $levels = [];
+        foreach ($rows as $row) {
+            $id = filter_var($row['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $level = self::level($row['level'] ?? null);
+            if ($id === false || $level === null || isset($levels[$id])) {
+                throw new RuntimeException('В данных уровней есть неверная запись или повторяющийся ID.');
+            }
+            $levels[$id] = $level;
+        }
+
+        return $levels;
+    }
+
+    public static function level(mixed $value): ?int
+    {
+        if (! is_int($value) && ! is_string($value)) {
+            return null;
+        }
+        $level = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 7]]);
+
+        return $level === false ? null : $level;
+    }
+
+    public function save(array $words, array $pages): string
+    {
+        $name = now()->format('Ymd-His').'-'.Str::ulid();
+        $directory = self::SNAPSHOTS.'/'.$name;
+        $pending = self::SNAPSHOTS.'/.pending-'.$name;
         $disk = Storage::disk('local');
         $csv = fopen('php://temp', 'w+b');
         if ($csv === false) {
@@ -100,35 +144,49 @@ class DictionaryExport
 
         try {
             $this->writeRow($csv, self::CSV_HEADER);
-            $audio = $favorites = [];
+            $audio = $levels = [];
             foreach ($words as $word) {
+                $level = self::level($word['level'] ?? null);
                 $this->writeRow($csv, [
                     $word['id'], $word['word'], $word['translation'], $word['transcription'] ?? null,
-                    json_encode($word['translations'] ?? [], self::JSON_FLAGS), (int) $word['isFavorite'],
-                    $word['studyProgress'] ?? null, $word['repeated'] ?? null,
+                    json_encode($word['translations'] ?? [], self::JSON_FLAGS),
+                    $word['studyProgress'] ?? null, $word['repeated'] ?? null, $level,
                 ]);
 
                 $recordings = array_map(fn (array $track): array => Arr::only($track, ['url', 'accent', 'gender']), $word['audio'] ?? []);
-                $entry = ['id' => $word['id'], 'word' => $word['word'], 'audio' => $recordings];
-                $audio[] = $entry;
-                if ($word['isFavorite']) {
-                    $favorites[] = $entry;
+                $audio[] = ['id' => $word['id'], 'word' => $word['word'], 'audio' => $recordings];
+                if ($level !== null) {
+                    $levels[] = ['id' => $word['id'], 'level' => $level];
                 }
             }
 
             rewind($csv);
             $visibility = ['visibility' => 'private'];
-            if (! $disk->writeStream("{$directory}/words.csv", $csv, $visibility)
-                || ! $disk->put("{$directory}/audio.json", json_encode($audio, self::JSON_FLAGS | JSON_PRETTY_PRINT)."\n", $visibility)
-                || ! $disk->put("{$directory}/favorite-audio.json", json_encode($favorites, self::JSON_FLAGS | JSON_PRETTY_PRINT)."\n", $visibility)) {
+            foreach ($pages as $page => $body) {
+                if (! $disk->put(sprintf('%s/pages/%03d.json', $pending, $page), $body, $visibility)) {
+                    throw new RuntimeException("Не удалось сохранить страницу {$page} снимка.");
+                }
+            }
+            if (! $disk->writeStream("{$pending}/words.csv", $csv, $visibility)
+                || ! $disk->put("{$pending}/audio.json", json_encode($audio, self::JSON_FLAGS | JSON_PRETTY_PRINT)."\n", $visibility)
+                || ! $disk->put("{$pending}/levels.json", json_encode($levels, self::JSON_FLAGS | JSON_PRETTY_PRINT)."\n", $visibility)
+                || ! $disk->move($pending, $directory)) {
                 throw new RuntimeException('Не удалось сохранить выгрузку в storage/app/private.');
             }
         } catch (Throwable $failure) {
-            $disk->deleteDirectory($directory);
+            $disk->deleteDirectory($pending);
 
             throw $failure;
         } finally {
             fclose($csv);
+        }
+
+        $snapshots = array_filter($disk->directories(self::SNAPSHOTS), fn (string $path): bool => preg_match('/^\d{8}-\d{6}-[0-9A-HJKMNP-TV-Z]{26}$/D', basename($path)) === 1);
+        rsort($snapshots, SORT_STRING);
+        foreach (array_slice($snapshots, 5) as $oldest) {
+            if (! $disk->deleteDirectory($oldest)) {
+                throw new RuntimeException('Снимок сохранён. Не удалось удалить предыдущий снимок.');
+            }
         }
 
         return $directory;

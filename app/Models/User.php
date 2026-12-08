@@ -12,7 +12,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'english_galaxy_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -33,6 +33,11 @@ class User extends Authenticatable
         return $this->hasMany(StudySession::class);
     }
 
+    public function canSyncEnglishGalaxy(): bool
+    {
+        return $this->id === config('services.english_galaxy.sync_user_id');
+    }
+
     /**
      * Get the attributes that should be cast.
      *
@@ -43,6 +48,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'english_galaxy_token' => 'encrypted',
         ];
     }
 }

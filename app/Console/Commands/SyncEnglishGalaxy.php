@@ -2,59 +2,55 @@
 
 namespace App\Console\Commands;
 
-use App\EnglishGalaxy\DictionaryClient;
+use App\EnglishGalaxy\CatalogSync;
 use App\EnglishGalaxy\DictionaryExport;
 use App\EnglishGalaxy\WordImporter;
 use App\Models\User;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Database\QueryException;
 use JsonException;
 use RuntimeException;
 
 class SyncEnglishGalaxy extends Command
 {
     protected $signature = 'english-galaxy:sync
-        {--user= : ID пользователя EngApp для расчёта или импорта}
         {--from-export= : Каталог с готовыми words.csv и audio.json}
-        {--audio-dir= : Каталог скачанных MP3}
-        {--apply : Добавить новые карточки в указанный аккаунт EngApp}';
+        {--audio-dir= : Каталог с локальными MP3}
+        {--prompt-token : Запросить токен скрытым вводом}
+        {--apply : Добавить новые карточки в общий словарь}';
 
-    protected $description = 'Выгрузить личный словарь English Galaxy и при необходимости добавить новые карточки в EngApp';
+    protected $description = 'Сохранить полный снимок English Galaxy и при необходимости пополнить общий словарь';
 
-    public function handle(DictionaryClient $client, DictionaryExport $export, WordImporter $importer): int
+    public function handle(CatalogSync $sync, DictionaryExport $export, WordImporter $importer): int
     {
-        $apply = (bool) $this->option('apply');
         try {
-            $user = $this->destinationUser($apply);
-            if ($apply && ! Schema::hasTable(WordImporter::TABLE)) {
-                throw new RuntimeException('Перед импортом нужно применить миграцию english_galaxy_word_links.');
+            $directory = $this->option('from-export');
+            $token = $directory === null ? $this->token() : null;
+            $lock = CatalogSync::lock();
+            if (! $lock->get()) {
+                throw new RuntimeException('Словарь English Galaxy уже обновляется.');
             }
 
-            $source = $this->option('from-export');
-            if ($source === null) {
-                $words = $this->fetch($client);
-                $directory = Storage::disk('local')->path($export->save($words));
-            } else {
-                $words = $export->read($source);
-                $directory = $source;
-            }
+            try {
+                if ($directory === null) {
+                    ['words' => $words, 'directory' => $directory] = $sync->snapshot($token, $lock);
+                } else {
+                    $words = $export->read($directory);
+                }
 
-            $this->info(sprintf('Уникальных записей: %d. Избранных: %d.', count($words), array_sum(array_column($words, 'isFavorite'))));
-            $this->line("CSV: {$directory}/words.csv");
-            $this->line("JSON озвучки: {$directory}/audio.json");
-            if (is_file("{$directory}/favorite-audio.json")) {
-                $this->line("JSON озвучки избранного: {$directory}/favorite-audio.json");
+                $this->info(sprintf('Уникальных записей: %d.', count($words)));
+                $this->line("Выгрузка: {$directory}");
+                if ($this->option('apply')) {
+                    $result = $sync->apply($words, $lock, $this->option('audio-dir'));
+                    $this->info(sprintf('Добавлено слов: %d. Скачано дорожек: %d.', $result['added'], $result['downloaded_tracks']));
+                } else {
+                    $this->info(sprintf('Новых ID: %d.', $importer->countNew($words)));
+                }
+            } finally {
+                $lock->release();
             }
-
-            if ($user !== null) {
-                $audioDirectory = $this->option('audio-dir');
-                $count = $apply ? $importer->apply($user, $words, $audioDirectory) : $importer->preview($user, $words, $audioDirectory);
-                $label = $apply ? 'Импорт' : 'План импорта';
-                $this->info(sprintf('%s для пользователя %d. Новых личных карточек и связей: %d.', $label, $user->id, $count));
-            }
-        } catch (JsonException) {
-            $this->error('Не удалось обработать JSON выгрузки.');
+        } catch (JsonException|QueryException) {
+            $this->error('Не удалось обработать выгрузку или сохранить каталог.');
 
             return self::FAILURE;
         } catch (RuntimeException $failure) {
@@ -66,26 +62,21 @@ class SyncEnglishGalaxy extends Command
         return self::SUCCESS;
     }
 
-    private function fetch(DictionaryClient $client): array
+    private function token(): string
     {
+        $userId = config('services.english_galaxy.sync_user_id');
+        if (! $this->option('prompt-token')) {
+            $token = CatalogSync::tokenFor($userId === null ? null : User::find($userId));
+            if ($token !== null) {
+                return $token;
+            }
+        }
+
         $token = trim((string) $this->secret('Токен сессии English Galaxy', false));
-        if (! preg_match('#\A[A-Za-z0-9._~+/=-]+\z#', $token)) {
+        if (! CatalogSync::validToken($token)) {
             throw new RuntimeException('Введите токен сессии через скрытый запрос в терминале.');
         }
 
-        return $client->fetch($token);
-    }
-
-    private function destinationUser(bool $apply): ?User
-    {
-        $id = $this->option('user');
-        if ($id === null && ! $apply) {
-            return null;
-        }
-        if ((! is_string($id) && ! is_int($id)) || filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
-            throw new RuntimeException('Укажите числовой ID пользователя EngApp через --user.');
-        }
-
-        return User::query()->find($id) ?? throw new RuntimeException('Пользователь EngApp с указанным ID не найден.');
+        return $token;
     }
 }

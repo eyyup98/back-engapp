@@ -3,37 +3,32 @@ See [Dictionary import](docs/dictionary-import.md) to build and import the share
 
 ## English Galaxy
 
-Run the export in an interactive terminal. Paste the session token at the hidden prompt. To see the import estimate, replace `42` with the target EngApp account ID.
+English Galaxy populates the shared dictionary. The catalog section «Мои слова» shows personal cards. A shared card becomes «В изучении» when a user adds it to their study list.
+
+Run commands from `docker/`. Apply Laravel migrations before syncing. For the local profile, set `ENGLISH_GALAXY_SYNC_USER_ID=78` and `ENGLISH_GALAXY_TRANSFER_EXPORT` to the original export directory in the backend `.env`. The chosen account can open «Обновить словарь English Galaxy» from its profile. EngApp stores a verified token encrypted with the Laravel app key. A missing or rejected token can be entered in the dialog.
+
+A full fetch saves a snapshot under `back/storage/app/private/english-galaxy/snapshots/`. Each directory contains the original JSON response body for every page, plus `words.csv`, `audio.json` and `levels.json`. EngApp keeps the latest five complete snapshots, including fetches with zero new IDs.
+
+### One-time transfer
+
+With legacy import links in place, the profile runs a preview and reports how many IDs in the original export have levels in the fresh snapshot. After all IDs match, use the snapshot's `levels.json` to prepare a plan. The dry run saves all transfer and archive IDs and a backup in `storage/app/private/english-galaxy/transfers/`.
 
 ```bash
-cd ~/Projects/engapp/docker
-docker compose exec backend php artisan english-galaxy:sync --user=42
+docker compose exec -T backend php artisan english-galaxy:transfer-catalog \
+  --levels=/app/storage/app/private/english-galaxy/snapshots/SNAPSHOT/levels.json
 ```
 
-The command prints the export directory after checking all pages. On the Mac, it is under `back/storage/app/private/english-galaxy`. It contains `words.csv` with the original progress fields, `audio.json` for the whole list, and `favorite-audio.json` for favorites.
+Check the plan and repeat the command with `--apply=/app/storage/app/private/english-galaxy/transfers/TRANSFER/plan.json`. The command verifies the plan and saves a fresh backup before making changes. Set `--from-export` to the original CSV and audio directory when `ENGLISH_GALAXY_TRANSFER_EXPORT` is unset. Level numbers 1–7 map to A0–C2 in order.
 
-To import, apply the backend migrations and rerun the command with `--apply` and the target `--user` ID. Each new English Galaxy ID creates a personal card in the New status, including pairs that also exist in the shared dictionary. Selecting a card in EngApp creates its progress record. Linked IDs keep their word ID, edits and progress. If a new ID matches a different personal card, the import reports the conflict for the user to resolve.
+### Subsequent updates
 
-Run the audio downloader on the Mac from `back`. Replace `<export-directory>` with the dated directory name in the printed paths.
+Click «Обновить словарь English Galaxy» or run the same sync from the command line. The command uses the configured account's saved token, with a hidden terminal prompt when a token is needed. Use `--prompt-token` to supply a replacement for a CLI run.
 
 ```bash
-python3 tools/english-galaxy/download_audio.py 'storage/app/private/english-galaxy/<export-directory>/favorite-audio.json' --sample
-python3 tools/english-galaxy/download_audio.py 'storage/app/private/english-galaxy/<export-directory>/favorite-audio.json'
+docker compose exec backend php artisan english-galaxy:sync --apply
 ```
 
-Use `audio.json` to download the whole list. Files go to `~/Downloads/English-Galaxy-Audio`, and each run skips saved files. If the original media host times out, `--via-gateway` requests the same storage paths through the English Galaxy gateway.
-
-For a saved export, run the command below from `docker`. Use the dated directory name and the target EngApp account ID. The read-only mount supplies MP3s for the new cards. Add `--apply` to run the import after checking the estimate.
-
-```bash
-docker compose run --rm --no-deps -T \
-  --volume "$HOME/Downloads/English-Galaxy-Audio:/english-galaxy-mp3:ro" \
-  backend php artisan english-galaxy:sync --user=42 \
-  --from-export='/app/storage/app/private/english-galaxy/<export-directory>' \
-  --audio-dir=/english-galaxy-mp3
-```
-
-Local recordings use the existing study packet and browser audio cache. EngApp serves the copies from private storage to the card owner. When importing without `--audio-dir`, new cards use the HTTPS recording URLs from the source.
+Without `--apply`, the command saves the snapshot and reports the number of new IDs. With `--from-export`, it reads an existing `words.csv` and `audio.json`. Use `--audio-dir` to supply downloaded MP3s from a read-only mount, or set `ENGLISH_GALAXY_AUDIO_DIRECTORY` to a directory visible to the backend. EngApp reuses valid private recordings and downloads missing tracks. Shared recordings use the existing authenticated audio route and the offline study cache.
 
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 

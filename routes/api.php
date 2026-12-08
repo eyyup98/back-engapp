@@ -1,6 +1,7 @@
 <?php
 
 use App\EnglishGalaxy\Recordings;
+use App\Http\Controllers\EnglishGalaxySyncController;
 use App\Http\Controllers\PersonalWordAudioController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\StudySessionController;
@@ -18,6 +19,8 @@ Route::middleware('web')->group(function () {
     Route::middleware('auth:web')->group(function () {
         Route::get('/me', [SessionController::class, 'show']);
         Route::post('/logout', [SessionController::class, 'destroy']);
+        Route::get('/english-galaxy/sync', [EnglishGalaxySyncController::class, 'show']);
+        Route::post('/english-galaxy/sync', [EnglishGalaxySyncController::class, 'store']);
 
         Route::get('/words', [VocabularyController::class, 'index']);
         Route::post('/personal-words', [VocabularyController::class, 'storePersonal']);

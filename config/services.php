@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    'english_galaxy' => [
+        'sync_user_id' => (int) env('ENGLISH_GALAXY_SYNC_USER_ID', 0),
+        'token' => env('ENGLISH_GALAXY_TOKEN') ?: null,
+        'transfer_export' => env('ENGLISH_GALAXY_TRANSFER_EXPORT') ?: null,
+        'audio_directory' => env('ENGLISH_GALAXY_AUDIO_DIRECTORY') ?: null,
+    ],
+
 ];

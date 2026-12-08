@@ -37,7 +37,11 @@ class SessionController extends Controller
 
     public function show(Request $request): JsonResponse
     {
-        return response()->json(['user' => $request->user()->only(['id', 'name', 'email'])]);
+        $user = $request->user();
+
+        return response()->json(['user' => $user->only(['id', 'name', 'email']) + [
+            'can_sync_english_galaxy' => $user->canSyncEnglishGalaxy(),
+        ]]);
     }
 
     public function destroy(Request $request): Response

@@ -2,10 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\EnglishGalaxy\CatalogSync;
 use App\Models\Word;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Cache\LockTimeoutException;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -22,7 +22,11 @@ class ImportEngAppWords extends Command
     {
         try {
             $words = $this->readWords((string) $this->argument('file'));
-            $added = Cache::store('database')->lock('engapp:word-import', 900)->block(10, function () use ($words): int {
+            $added = CatalogSync::lock()->block(10, function () use ($words): int {
+                if (Word::shared()->withTrashed()->whereNotNull('english_galaxy_id')->exists()) {
+                    throw new RuntimeException('Update the shared dictionary with english-galaxy:sync.');
+                }
+
                 return DB::transaction(fn (): int => $this->insertNewWords($words), 3);
             });
         } catch (LockTimeoutException) {

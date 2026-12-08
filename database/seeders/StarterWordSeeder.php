@@ -9,6 +9,10 @@ class StarterWordSeeder extends Seeder
 {
     public function run(): void
     {
+        if (Word::shared()->withTrashed()->whereNotNull('english_galaxy_id')->exists()) {
+            return;
+        }
+
         $words = json_decode(file_get_contents(__DIR__.'/data/starter-words.json'), true, flags: JSON_THROW_ON_ERROR);
 
         foreach ($words as $word) {
