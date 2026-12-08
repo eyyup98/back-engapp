@@ -32,22 +32,27 @@ final class PrepareStudySession
                 throw ValidationException::withMessages(['words' => 'Add words to study before starting a session.']);
             }
 
-            $learning = [];
             foreach ($methods as $method) {
                 $missing = $active->filter(fn (UserWordProgress $item) => ! $method->availableFor($item->word));
                 if ($missing->isNotEmpty()) {
-                    $words = $missing->pluck('word.english')->implode(', ');
+                    $missingWords = $missing->pluck('word.english')->implode(', ');
                     $message = $method === StudyMethod::Listening
-                        ? "Для аудирования нет озвучки у слов $words."
-                        : "Для составления слова нужны буквы или цифры. Проверьте карточки $words.";
+                        ? "Для аудирования нет озвучки у слов $missingWords."
+                        : "Для составления слова нужны буквы или цифры. Проверьте карточки $missingWords.";
                     throw ValidationException::withMessages(['words' => $message]);
                 }
+            }
 
-                foreach ($active as $item) {
-                    $learning[] = [$item, $method];
+            $words = $active->shuffle();
+            $methodCount = count($methods);
+            // Reverse the offset between rounds when a forward step would repeat the last method.
+            $roundStep = ($words->count() - 1) % $methodCount === 1 ? $methodCount - 1 : 1;
+            $learning = [];
+            for ($round = 0; $round < $methodCount; $round++) {
+                foreach ($words as $index => $item) {
+                    $learning[] = [$item, $methods[($index + $round * $roundStep) % $methodCount]];
                 }
             }
-            shuffle($learning);
             $learningCount = count($learning);
 
             $learned = (clone $progress)->whereNotNull('learned_at');
@@ -62,14 +67,19 @@ final class PrepareStudySession
                 ->orderBy('next_review_at')->orderBy('id')->limit($reviewCount)->with('word')->get();
             $reviewsAfter = [];
             foreach ($due as $index => $item) {
-                $available = collect($methods)->filter(fn (StudyMethod $method) => $method->availableFor($item->word));
-                if ($available->isEmpty()) {
-                    continue;
-                }
-                $direction = $this->reviewDirection($item);
-                $method = $available->first(fn (StudyMethod $method) => $method->direction() === $direction) ?? $available->first();
                 $position = (int) ceil(($index + 1) * $learningCount / $due->count());
-                $reviewsAfter[$position] = [$item, $method];
+                $previousMethod = $learning[$position - 1][1];
+                $nextMethod = $learning[$position][1] ?? null;
+                $direction = $this->reviewDirection($item);
+                $method = collect($methods)
+                    ->filter(fn (StudyMethod $method) => $method->availableFor($item->word))
+                    ->sortBy(fn (StudyMethod $method) => [
+                        (int) ($method === $previousMethod) + (int) ($method === $nextMethod),
+                        $method->direction() !== $direction,
+                    ])->first();
+                if ($method !== null) {
+                    $reviewsAfter[$position] = [$item, $method];
+                }
             }
 
             $options = $methods === [StudyMethod::Spelling]

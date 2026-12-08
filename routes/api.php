@@ -6,6 +6,7 @@ use App\Http\Controllers\PersonalWordAudioController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\StudySessionController;
 use App\Http\Controllers\StudySettingsController;
+use App\Http\Controllers\StudyStatisticsController;
 use App\Http\Controllers\VocabularyController;
 use Illuminate\Support\Facades\Route;
 
@@ -30,6 +31,7 @@ Route::middleware('web')->group(function () {
         Route::get('/personal-word-audio/{wordId}/{batch}/{variant}', PersonalWordAudioController::class)
             ->whereNumber('wordId')->whereUlid('batch')->where('variant', Recordings::VARIANT_PATTERN)->name('personal-word-audio');
         Route::get('/study-words', [VocabularyController::class, 'progress']);
+        Route::get('/study-statistics', StudyStatisticsController::class);
         Route::post('/study-words', [VocabularyController::class, 'store']);
         Route::post('/study-words/{wordId}/relearn', [VocabularyController::class, 'relearn'])->whereNumber('wordId');
 

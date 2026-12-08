@@ -53,10 +53,18 @@ class StudyMethodsTest extends TestCase
         $this->assertSame(range(1, 40), $cards->pluck('id')->all());
         $this->assertSame($packet['cards'], StudySession::findOrFail($packet['id'])->cards);
         $this->assertCount(10, $cards->groupBy('word.id'));
+        $wordOrder = $cards->take(10)->pluck('word.id')->all();
+        foreach ($cards->chunk(10) as $round) {
+            $this->assertSame($wordOrder, $round->pluck('word.id')->all());
+        }
         foreach ($cards->groupBy('word.id') as $group) {
             $this->assertEqualsCanonicalizing($methods, $group->pluck('method')->all());
         }
-        foreach ($cards as $card) {
+        foreach ($cards as $index => $card) {
+            if ($index > 0) {
+                $this->assertNotSame($cards[$index - 1]['word']['id'], $card['word']['id']);
+                $this->assertNotSame($cards[$index - 1]['method'], $card['method']);
+            }
             $this->assertSame('learning', $card['kind']);
             $this->assertSame(match ($card['method']) {
                 'ru_card', 'spelling' => $card['word']['russian'],
@@ -74,6 +82,41 @@ class StudyMethodsTest extends TestCase
                 $correct = collect($card['options'])->sole('id', $card['word']['id']);
                 $this->assertSame($card['word'][$card['method'] === 'ru_card' ? 'english' : 'russian'], $correct['text']);
             }
+        }
+    }
+
+    public function test_review_methods_account_for_both_neighbors_before_the_preferred_direction(): void
+    {
+        $student = User::factory()->create();
+        $this->addWord($student, 'letter', 'письмо', audio: true);
+        $this->addWord($student, 'table', 'стол', audio: true);
+        $firstReview = $this->addWord($student, 'house', 'дом');
+        $lastReview = $this->addWord($student, 'water', 'вода');
+        Word::create(['english' => 'light', 'russian' => 'свет']);
+        foreach ([$firstReview, $lastReview] as $word) {
+            $student->wordProgress()->where('word_id', $word->id)->sole()->forceFill([
+                'learned_at' => now()->subWeek(),
+                'next_review_at' => now()->subDay(),
+                'answers' => ['ru_en' => ['incorrect' => 2]],
+            ])->save();
+        }
+
+        $this->actingAs($student)->patchJson('/api/study-settings', [
+            'methods' => ['ru_card', 'en_card', 'spelling', 'listening'],
+            'accent' => 'en-GB',
+        ])->assertOk();
+        $cards = $this->postJson('/api/study-sessions', ['reviews' => ['min_gap' => 4, 'max_gap' => 4, 'horizon' => 60]])
+            ->assertCreated()->assertJsonCount(10, 'cards')->json('cards');
+
+        $this->assertSame(['ru_card', 'en_card', 'spelling'], array_column(array_slice($cards, 3, 3), 'method'));
+        $this->assertSame('review', $cards[4]['kind']);
+        $this->assertSame($firstReview->id, $cards[4]['word']['id']);
+        $this->assertSame('review', $cards[9]['kind']);
+        $this->assertSame($lastReview->id, $cards[9]['word']['id']);
+        $this->assertSame('ru_card', $cards[9]['method']);
+        foreach (array_slice($cards, 1) as $index => $next) {
+            $this->assertNotSame($cards[$index]['word']['id'], $next['word']['id']);
+            $this->assertNotSame($cards[$index]['method'], $next['method']);
         }
     }
 
@@ -139,15 +182,18 @@ class StudyMethodsTest extends TestCase
     public function test_learned_status_skips_all_remaining_methods_for_the_same_word(): void
     {
         $student = User::factory()->create();
-        $this->addWord($student, 'letter', 'письмо', audio: true);
+        $word = $this->addWord($student, 'letter', 'письмо', audio: true);
         for ($index = 1; $index <= 4; $index++) {
             Word::create(['english' => "word {$index}", 'russian' => "слово {$index}"]);
         }
+        $methods = ['ru_card', 'en_card', 'listening', 'spelling'];
         $this->actingAs($student)->patchJson('/api/study-settings', [
-            'methods' => ['ru_card', 'en_card', 'listening', 'spelling'],
+            'methods' => $methods,
             'accent' => 'en-GB',
         ])->assertOk();
         $packet = $this->postJson('/api/study-sessions', [])->assertCreated()->assertJsonCount(4, 'cards')->json();
+        $this->assertSame(array_fill(0, 4, $word->id), array_column(array_column($packet['cards'], 'word'), 'id'));
+        $this->assertSame($methods, array_column($packet['cards'], 'method'));
         $at = now()->toISOString();
         $learned = ['card_id' => 1, 'shown_at' => $at, 'action' => ['type' => 'learned', 'at' => $at]];
         $url = "/api/study-sessions/{$packet['id']}/completion";
