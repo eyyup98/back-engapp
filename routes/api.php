@@ -33,6 +33,7 @@ Route::middleware('web')->group(function () {
         Route::get('/study-words', [VocabularyController::class, 'progress']);
         Route::get('/study-statistics', StudyStatisticsController::class);
         Route::post('/study-words', [VocabularyController::class, 'store']);
+        Route::post('/study-words/{wordId}/learn', [VocabularyController::class, 'learn'])->whereNumber('wordId');
         Route::post('/study-words/{wordId}/relearn', [VocabularyController::class, 'relearn'])->whereNumber('wordId');
 
         Route::patch('/study-settings', [StudySettingsController::class, 'update']);

@@ -196,17 +196,27 @@ class VocabularyController extends Controller
         return $available->orderBy('frequency_rank')->orderBy('id')->limit($count * 3)->pluck('id')->shuffle()->take($count);
     }
 
+    public function learn(Request $request, string $wordId): JsonResponse
+    {
+        return $this->changeStudyStatus($request, $wordId, learned: true);
+    }
+
     public function relearn(Request $request, string $wordId): JsonResponse
     {
-        $result = DB::transaction(function () use ($request, $wordId): array {
+        return $this->changeStudyStatus($request, $wordId, learned: false);
+    }
+
+    private function changeStudyStatus(Request $request, string $wordId, bool $learned): JsonResponse
+    {
+        $result = DB::transaction(function () use ($request, $wordId, $learned): array {
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
             $progress = $user->wordProgress()->forVisibleWords($user)->where('word_id', $wordId)->firstOrFail();
-            if ($progress->learned_at !== null) {
-                $progress->setLearnedStatus(false, now()->toImmutable());
+            if ($learned !== ($progress->learned_at !== null)) {
+                $progress->setLearnedStatus($learned, now()->toImmutable());
                 $progress->save();
             }
 
-            return ['word_id' => $progress->word_id, 'status' => 'learning', ...$this->totals($user)];
+            return ['word_id' => $progress->word_id, 'status' => $learned ? 'learned' : 'learning', ...$this->totals($user)];
         });
 
         return response()->json($result);
