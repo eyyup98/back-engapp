@@ -6,6 +6,7 @@ use App\Models\StudySession;
 use App\Models\User;
 use App\Models\UserWordProgress;
 use App\Models\Word;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -24,35 +25,39 @@ final class PrepareStudySession
 
             $progress = $user->wordProgress()->forVisibleWords($user);
             $activeProgress = (clone $progress)->whereNull('learned_at')->with('word');
+            $listeningOnly = $methods === [StudyMethod::Listening];
             if ($wordLimit !== null) {
-                $activeProgress->orderBy('shown_count')->orderBy('last_shown_at')->orderBy('word_id')->limit($wordLimit);
+                $activeProgress->orderBy('shown_count')->orderBy('last_shown_at')->orderBy('word_id');
+                if (! $listeningOnly) {
+                    $activeProgress->limit($wordLimit);
+                }
             }
-            $active = $activeProgress->get();
-            if ($active->isEmpty()) {
-                throw ValidationException::withMessages(['words' => 'Add words to study before starting a session.']);
+            if ($listeningOnly) {
+                $eligible = $activeProgress->lazy()
+                    ->filter(fn (UserWordProgress $item) => StudyMethod::Listening->availableFor($item->word));
+                $active = ($wordLimit === null ? $eligible : $eligible->take($wordLimit))->collect();
+            } else {
+                $active = $activeProgress->get();
             }
 
-            foreach ($methods as $method) {
-                $missing = $active->filter(fn (UserWordProgress $item) => ! $method->availableFor($item->word));
+            if ($active->isEmpty()) {
+                $message = $listeningOnly
+                    ? 'В изучении нет слов с озвучкой. Добавьте слова с записью или включите другой способ обучения.'
+                    : 'Add words to study before starting a session.';
+                throw ValidationException::withMessages(['words' => $message]);
+            }
+
+            if (in_array(StudyMethod::Spelling, $methods, true)) {
+                $missing = $active->filter(fn (UserWordProgress $item) => ! StudyMethod::Spelling->availableFor($item->word));
                 if ($missing->isNotEmpty()) {
                     $missingWords = $missing->pluck('word.english')->implode(', ');
-                    $message = $method === StudyMethod::Listening
-                        ? "Для аудирования нет озвучки у слов $missingWords."
-                        : "Для составления слова нужны буквы или цифры. Проверьте карточки $missingWords.";
-                    throw ValidationException::withMessages(['words' => $message]);
+                    throw ValidationException::withMessages([
+                        'words' => "Для составления слова нужны буквы или цифры. Проверьте карточки $missingWords.",
+                    ]);
                 }
             }
 
-            $words = $active->shuffle();
-            $methodCount = count($methods);
-            // Reverse the offset between rounds when a forward step would repeat the last method.
-            $roundStep = ($words->count() - 1) % $methodCount === 1 ? $methodCount - 1 : 1;
-            $learning = [];
-            for ($round = 0; $round < $methodCount; $round++) {
-                foreach ($words as $index => $item) {
-                    $learning[] = [$item, $methods[($index + $round * $roundStep) % $methodCount]];
-                }
-            }
+            $learning = $this->learningTasks($active, $methods);
             $learningCount = count($learning);
 
             $learned = (clone $progress)->whereNotNull('learned_at');
@@ -105,6 +110,39 @@ final class PrepareStudySession
                 'accent' => $settings['accent'],
             ];
         });
+    }
+
+    /** @param Collection<int, UserWordProgress> $active */
+    private function learningTasks(Collection $active, array $methods): array
+    {
+        $words = $active->shuffle();
+        $recorded = [];
+        if (in_array(StudyMethod::Listening, $methods, true)) {
+            $recorded = $words->filter(fn (UserWordProgress $item) => StudyMethod::Listening->availableFor($item->word))
+                ->pluck('word_id')->flip()->all();
+            if ($recorded === []) {
+                $methods = array_values(array_filter($methods, fn (StudyMethod $method) => $method !== StudyMethod::Listening));
+            } elseif ($words->count() > 1 && count($recorded) === 1 && isset($recorded[$words->last()->word_id])) {
+                // Put the single word in the final round ahead of the others in the earlier rounds.
+                $words->prepend($words->pop());
+            }
+        }
+
+        $methodCount = count($methods);
+        // Reverse the offset between rounds when a forward step would repeat the last method.
+        $roundStep = ($words->count() - 1) % $methodCount === 1 ? $methodCount - 1 : 1;
+        $rounds = array_fill(0, $methodCount, []);
+        foreach ($words as $index => $item) {
+            $round = 0;
+            for ($offset = 0; $offset < $methodCount; $offset++) {
+                $method = $methods[($index + $offset * $roundStep) % $methodCount];
+                if ($method !== StudyMethod::Listening || isset($recorded[$item->word_id])) {
+                    $rounds[$round++][] = [$item, $method];
+                }
+            }
+        }
+
+        return array_merge(...$rounds);
     }
 
     private function reviewDirection(UserWordProgress $progress): Direction

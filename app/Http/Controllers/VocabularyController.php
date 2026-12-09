@@ -24,6 +24,13 @@ class VocabularyController extends Controller
         end
         SQL;
 
+    private const WORD_COUNTS = <<<'SQL'
+        count(*) as total_count,
+        count(*) - count(progress.word_id) as new_count,
+        count(progress.word_id) - count(progress.learned_at) as active_count,
+        count(progress.learned_at) as learned_count
+        SQL;
+
     public function index(Request $request): JsonResponse
     {
         $filters = $request->validate([
@@ -58,7 +65,6 @@ class VocabularyController extends Controller
         $result = DB::transaction(function () use ($request, $fields, $personalWords): array {
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
             $word = $personalWords->findOrCreate($user, $fields);
-            $personalWords->addToStudy($user, $word);
 
             return $this->wordWithTotals($user, $word);
         });
@@ -224,14 +230,19 @@ class VocabularyController extends Controller
 
     private function catalog(User $user): Builder
     {
-        $progress = $user->wordProgress()->select('word_id', 'learned_at');
-
-        return Word::visibleTo($user)
-            ->leftJoinSub($progress, 'progress', 'progress.word_id', '=', 'words.id')
+        return $this->visibleWordsWithProgress($user)
             ->select('words.*')
             ->selectRaw('progress.word_id is not null as is_added')
             ->selectRaw(self::WORD_STATUS.' as status')
             ->withCasts(['is_added' => 'boolean']);
+    }
+
+    private function visibleWordsWithProgress(User $user): Builder
+    {
+        $progress = $user->wordProgress()->select('word_id', 'learned_at');
+
+        return Word::visibleTo($user)
+            ->leftJoinSub($progress, 'progress', 'progress.word_id', '=', 'words.id');
     }
 
     private function orderCatalog(Builder $query, array $filters): Builder
@@ -269,36 +280,41 @@ class VocabularyController extends Controller
 
     private function progressCounts(User $user): array
     {
-        $progress = $user->wordProgress()->select('word_id', 'learned_at');
-        $counts = Word::shared()
-            ->leftJoinSub($progress, 'progress', 'progress.word_id', '=', 'words.id')
-            ->select('words.level')
-            ->selectRaw('count(*) as total_count, count(progress.learned_at) as learned_count')
-            ->groupBy('words.level')
-            ->get()
-            ->keyBy('level');
+        $counts = $this->visibleWordsWithProgress($user)
+            ->select('words.level', 'words.owner_id')
+            ->selectRaw(self::WORD_COUNTS)
+            ->groupBy('words.level', 'words.owner_id')
+            ->get();
+        $sharedCounts = $counts->whereNull('owner_id')->keyBy('level');
 
-        $levelCounts = array_map(static function (string $level) use ($counts): array {
-            $row = $counts->get($level);
+        $levelCounts = array_map(static function (string $level) use ($sharedCounts): array {
+            $row = $sharedCounts->get($level);
 
             return [
                 'level' => $level,
                 'total_count' => (int) ($row?->total_count ?? 0),
+                'new_count' => (int) ($row?->new_count ?? 0),
+                'active_count' => (int) ($row?->active_count ?? 0),
                 'learned_count' => (int) ($row?->learned_count ?? 0),
             ];
         }, Word::LEVELS);
 
-        return [...$this->totals($user), 'level_counts' => $levelCounts];
+        return [
+            'new_count' => (int) $counts->sum('new_count'),
+            'active_count' => (int) $counts->sum('active_count'),
+            'learned_count' => (int) $counts->sum('learned_count'),
+            'level_counts' => $levelCounts,
+        ];
     }
 
     private function totals(User $user): array
     {
-        $counts = $user->wordProgress()->forVisibleWords($user)
-            ->selectRaw('count(*) as total, count(learned_at) as learned')->firstOrFail();
+        $counts = $this->visibleWordsWithProgress($user)->selectRaw(self::WORD_COUNTS)->firstOrFail();
 
         return [
-            'active_count' => (int) $counts->total - (int) $counts->learned,
-            'learned_count' => (int) $counts->learned,
+            'new_count' => (int) $counts->new_count,
+            'active_count' => (int) $counts->active_count,
+            'learned_count' => (int) $counts->learned_count,
         ];
     }
 }

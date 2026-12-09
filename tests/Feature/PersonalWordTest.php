@@ -13,7 +13,7 @@ class PersonalWordTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_creation_reuses_a_saved_pair_or_an_exact_shared_card(): void
+    public function test_creation_saves_a_new_card_without_progress_and_reuses_existing_pairs(): void
     {
         $this->seed(StarterWordSeeder::class);
         $owner = User::factory()->create();
@@ -23,14 +23,25 @@ class PersonalWordTest extends TestCase
 
         $created = $this->actingAs($owner)->postJson('/api/personal-words', $pair + ['owner_id' => $other->id])
             ->assertOk()->assertJsonPath('word.english', 'take it easy')->assertJsonPath('word.russian', 'не напрягайся')
-            ->assertJsonPath('word.is_personal', true)->assertJsonPath('word.is_added', true)->assertJsonPath('word.status', 'learning')
+            ->assertJsonPath('word.is_personal', true)->assertJsonPath('word.is_added', false)->assertJsonPath('word.status', 'new')
             ->assertJsonPath('word.ipa', null)->assertJsonPath('word.level', null)->assertJsonPath('word.frequency_rank', null)
             ->assertJsonPath('word.part_of_speech', null)->assertJsonPath('word.audio', null)
             ->assertJsonMissingPath('word.owner_id')->assertJsonMissingPath('word.owner_scope')
-            ->assertJsonPath('active_count', 1)->assertJsonPath('learned_count', 0);
+            ->assertJsonPath('new_count', 21)->assertJsonPath('active_count', 0)->assertJsonPath('learned_count', 0);
         $id = $created->json('word.id');
         $this->assertDatabaseHas('words', ['id' => $id, 'owner_id' => $owner->id]);
         $this->postJson('/api/personal-words', $pair)->assertOk()->assertExactJson($created->json());
+        $this->assertSame(0, $owner->wordProgress()->count());
+        $this->getJson('/api/words?source=mine&status=new')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $id);
+
+        $this->postJson('/api/study-words', ['word_ids' => [$id]])->assertOk()->assertJsonPath('added_word_ids', [$id])
+            ->assertJsonPath('new_count', 20)->assertJsonPath('active_count', 1)->assertJsonPath('learned_count', 0);
+        $this->getJson('/api/words?source=mine&status=new')->assertOk()->assertJsonPath('total', 0);
+        $this->getJson('/api/words?source=mine&status=learning')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $id);
+        $this->postJson('/api/personal-words', $pair)->assertOk()
+            ->assertJsonPath('word.id', $id)->assertJsonPath('word.status', 'learning');
 
         $progress = $owner->wordProgress()->sole();
         $progress->forceFill(['learned_at' => now(), 'shown_count' => 3])->save();
@@ -41,15 +52,15 @@ class PersonalWordTest extends TestCase
 
         $house = Word::shared()->where('english', 'house')->sole();
         $this->postJson('/api/personal-words', $house->only(['english', 'russian']))->assertOk()
-            ->assertJsonPath('word.id', $house->id)->assertJsonPath('word.is_personal', false)
-            ->assertJsonPath('active_count', 1)->assertJsonPath('learned_count', 1);
+            ->assertJsonPath('word.id', $house->id)->assertJsonPath('word.is_personal', false)->assertJsonPath('word.status', 'new')
+            ->assertJsonPath('new_count', 20)->assertJsonPath('active_count', 0)->assertJsonPath('learned_count', 1);
         $this->postJson('/api/personal-words', ['english' => 'house', 'russian' => 'жилой дом', 'ipa' => '/haʊs/'])
             ->assertOk()->assertJsonPath('word.is_personal', true)->assertJsonPath('word.ipa', '/haʊs/');
         $this->assertSame(2, $owner->personalWords()->count());
         $this->assertSame(20, Word::shared()->count());
 
         $otherId = $this->actingAs($other)->postJson('/api/personal-words', $pair)->assertOk()
-            ->assertJsonPath('active_count', 1)->assertJsonPath('learned_count', 0)->json('word.id');
+            ->assertJsonPath('new_count', 21)->assertJsonPath('active_count', 0)->assertJsonPath('learned_count', 0)->json('word.id');
         $this->assertNotSame($id, $otherId);
     }
 
@@ -94,7 +105,7 @@ class PersonalWordTest extends TestCase
             $this->actingAs($user)->getJson('/api/words')->assertOk()->assertJsonPath('total', 21)
                 ->assertJsonPath('data.20.id', $own);
             $this->postJson('/api/study-words', ['word_ids' => [$own]])->assertOk()
-                ->assertJsonPath('active_count', 1)->assertJsonPath('added_word_ids', []);
+                ->assertJsonPath('active_count', 1)->assertJsonPath('added_word_ids', [$own]);
             $this->postJson('/api/study-words', ['word_ids' => [$foreign]])->assertUnprocessable()
                 ->assertJsonValidationErrors(['word_ids.0']);
 
@@ -116,19 +127,29 @@ class PersonalWordTest extends TestCase
         }
     }
 
-    public function test_random_additions_and_level_counts_only_use_shared_words(): void
+    public function test_random_additions_and_level_counts_use_shared_words_but_totals_include_visible_personal_words(): void
     {
         $this->seed(StarterWordSeeder::class);
         $owner = User::factory()->create();
-        $candidate = $owner->personalWords()->create(['english' => 'private addition', 'russian' => 'личная запись']);
+        $other = User::factory()->create();
+        $candidate = $owner->personalWords()->create(['english' => 'private addition', 'russian' => 'личная запись', 'level' => 'A0']);
+        $learning = $owner->personalWords()->create(['english' => 'private learning', 'russian' => 'личное в изучении', 'level' => 'A0']);
         $learned = $owner->personalWords()->create(['english' => 'private learned', 'russian' => 'личное выученное', 'level' => 'A0']);
+        $removed = $owner->personalWords()->create(['english' => 'private removed', 'russian' => 'личное удалённое', 'level' => 'A0']);
+        $other->personalWords()->create(['english' => 'foreign addition', 'russian' => 'чужая запись', 'level' => 'A0']);
+        $owner->wordProgress()->create(['word_id' => $learning->id]);
         $owner->wordProgress()->create(['word_id' => $learned->id])->forceFill(['learned_at' => now()])->save();
+        $removed->delete();
 
         $added = $this->actingAs($owner)->postJson('/api/study-words', ['count' => 22])->assertOk()
-            ->assertJsonPath('active_count', 20)->assertJsonPath('learned_count', 1)->assertJsonCount(20, 'added_word_ids');
+            ->assertJsonPath('new_count', 1)->assertJsonPath('active_count', 21)->assertJsonPath('learned_count', 1)
+            ->assertJsonCount(20, 'added_word_ids');
         $this->assertNotContains($candidate->id, $added->json('added_word_ids'));
-        $this->getJson('/api/study-words')->assertOk()->assertJsonPath('learned_count', 1)
-            ->assertJsonPath('level_counts.0', ['level' => 'A0', 'total_count' => 20, 'learned_count' => 0]);
+        $this->getJson('/api/study-words')->assertOk()
+            ->assertJsonPath('new_count', 1)->assertJsonPath('active_count', 21)->assertJsonPath('learned_count', 1)
+            ->assertJsonPath('level_counts.0', [
+                'level' => 'A0', 'total_count' => 20, 'new_count' => 0, 'active_count' => 20, 'learned_count' => 0,
+            ]);
     }
 
     public function test_only_the_owner_can_edit_or_delete_and_validation_preserves_existing_progress(): void
@@ -181,7 +202,7 @@ class PersonalWordTest extends TestCase
         $id = $this->actingAs($owner)->postJson('/api/personal-words', ['english' => 'take it easy', 'russian' => 'не напрягайся'])
             ->assertOk()->json('word.id');
         $shared = Word::shared()->where('english', 'house')->sole();
-        $this->postJson('/api/study-words', ['word_ids' => [$shared->id]])->assertOk();
+        $this->postJson('/api/study-words', ['word_ids' => [$id, $shared->id]])->assertOk();
         $packet = $this->postJson('/api/study-sessions', ['mode' => 'mixed'])->assertCreated()->assertJsonCount(4, 'cards')->json();
         $oldCard = collect($packet['cards'])->firstWhere('word.id', $id);
         $at = now()->toISOString();
@@ -197,7 +218,9 @@ class PersonalWordTest extends TestCase
         $this->assertEquals($packet['cards'], StudySession::findOrFail($packet['id'])->cards);
         $this->assertSame('не напрягайся', $oldCard['word']['russian']);
 
-        $deleted = $this->deleteJson($url)->assertOk()->assertExactJson(['word_id' => $id, 'active_count' => 1, 'learned_count' => 0]);
+        $deleted = $this->deleteJson($url)->assertOk()->assertExactJson([
+            'word_id' => $id, 'new_count' => 19, 'active_count' => 1, 'learned_count' => 0,
+        ]);
         $deletedAt = Word::withTrashed()->findOrFail($id)->deleted_at;
         $this->travel(2)->seconds();
         $this->deleteJson($url)->assertOk()->assertExactJson($deleted->json());

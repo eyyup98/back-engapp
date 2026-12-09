@@ -6,6 +6,7 @@ use App\Models\StudySession;
 use App\Models\User;
 use App\Models\Word;
 use App\Study\Spelling;
+use Database\Seeders\StarterWordSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -120,16 +121,40 @@ class StudyMethodsTest extends TestCase
         }
     }
 
-    public function test_missing_listening_recording_prevents_creating_an_incomplete_packet(): void
+    public function test_mixed_methods_skip_listening_for_words_without_recordings(): void
     {
+        $this->seed(StarterWordSeeder::class);
+        $student = User::factory()->create();
+        $quiet = $this->addWord($student, 'quiet', 'тихий');
+        $loud = $this->addWord($student, 'loud', 'громкий', audio: true);
+        $this->actingAs($student)->patchJson('/api/study-settings', ['methods' => ['ru_card', 'listening'], 'accent' => 'en-GB'])->assertOk();
+
+        $packet = $this->postJson('/api/study-sessions', [])->assertCreated()->assertJsonCount(3, 'cards')->json();
+        $this->assertSame($packet['cards'], StudySession::findOrFail($packet['id'])->cards);
+        $cards = collect($packet['cards']);
+        $this->assertSame([$loud->id, $quiet->id, $loud->id], $cards->pluck('word.id')->all());
+        $this->assertSame(['ru_card'], $cards->where('word.id', $quiet->id)->pluck('method')->all());
+        $this->assertEqualsCanonicalizing(['ru_card', 'listening'], $cards->where('word.id', $loud->id)->pluck('method')->all());
+        $this->postJson('/api/study-sessions', ['word_limit' => 1])->assertCreated()->assertJsonCount(1, 'cards')
+            ->assertJsonPath('cards.0.word.id', $quiet->id)->assertJsonPath('cards.0.method', 'ru_card');
+        $this->assertEquals(0, $student->wordProgress()->sum('shown_count'));
+    }
+
+    public function test_listening_only_uses_words_with_recordings_before_applying_the_limit(): void
+    {
+        $this->seed(StarterWordSeeder::class);
         $student = User::factory()->create();
         $this->addWord($student, 'quiet', 'тихий');
-        $this->addWord($student, 'loud', 'громкий', audio: true);
-        $this->actingAs($student)->patchJson('/api/study-settings', ['methods' => ['ru_card', 'listening'], 'accent' => 'en-GB'])->assertOk();
-        $this->postJson('/api/study-sessions', [])->assertUnprocessable()
-            ->assertJsonPath('errors.words.0', 'Для аудирования нет озвучки у слов quiet.');
+        $this->actingAs($student)->patchJson('/api/study-settings', ['methods' => ['listening'], 'accent' => 'en-US'])->assertOk();
+        $this->postJson('/api/study-sessions', [])->assertUnprocessable()->assertJsonValidationErrors(['words']);
         $this->assertDatabaseCount('study_sessions', 0);
-        $this->assertEquals(0, $student->wordProgress()->sum('shown_count'));
+
+        $loud = $this->addWord($student, 'loud', 'громкий', audio: true);
+        $bright = $this->addWord($student, 'bright', 'яркий', audio: true);
+        $this->postJson('/api/study-sessions', ['word_limit' => 1])->assertCreated()->assertJsonCount(1, 'cards')
+            ->assertJsonPath('cards.0.word.id', $loud->id)->assertJsonPath('cards.0.method', 'listening');
+        $cards = $this->postJson('/api/study-sessions', [])->assertCreated()->assertJsonCount(2, 'cards')->json('cards');
+        $this->assertEqualsCanonicalizing([$loud->id, $bright->id], array_column(array_column($cards, 'word'), 'id'));
     }
 
     public function test_spelling_preserves_separators_and_counts_the_first_error_after_a_verified_correction(): void

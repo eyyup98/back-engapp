@@ -43,6 +43,7 @@ class RelearnWordTest extends TestCase
         $response = $this->postJson($url)->assertOk()->assertExactJson([
             'word_id' => $word->id,
             'status' => 'learning',
+            'new_count' => 19,
             'active_count' => 1,
             'learned_count' => 0,
         ]);

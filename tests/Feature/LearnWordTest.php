@@ -41,7 +41,7 @@ class LearnWordTest extends TestCase
         $markedAt = now()->toImmutable();
         $url = "/api/study-words/{$word->id}/learn";
         $response = $this->postJson($url)->assertOk()->assertExactJson([
-            'word_id' => $word->id, 'status' => 'learned', 'active_count' => 0, 'learned_count' => 1,
+            'word_id' => $word->id, 'status' => 'learned', 'new_count' => 19, 'active_count' => 0, 'learned_count' => 1,
         ]);
         $progress->refresh();
         $this->assertTrue($progress->learned_at->equalTo($markedAt));
@@ -76,8 +76,10 @@ class LearnWordTest extends TestCase
         $user = User::factory()->create();
         $wordId = $this->actingAs($user)->postJson('/api/personal-words', [
             'english' => 'take it easy', 'russian' => 'не напрягайся',
-        ])->assertOk()->json('word.id');
+        ])->assertOk()->assertJsonPath('word.status', 'new')->json('word.id');
 
+        $this->postJson("/api/study-words/$wordId/learn")->assertNotFound();
+        $this->postJson('/api/study-words', ['word_ids' => [$wordId]])->assertOk();
         $this->postJson("/api/study-words/$wordId/learn")->assertOk()
             ->assertJsonPath('status', 'learned')->assertJsonPath('learned_count', 1);
         $progress = $user->wordProgress()->where('word_id', $wordId)->sole();
