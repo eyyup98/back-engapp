@@ -97,7 +97,7 @@ class CatalogStudySessionTest extends TestCase
             ]);
             $ids[] = $word->id;
         }
-        $this->progress($user, $this->word('?!'));
+        $this->progress($user, $this->word('?!'), ['learned_at' => now()]);
         $this->actingAs($user);
 
         $window = array_slice($ids, 84, 28, preserve_keys: true);
@@ -191,7 +191,7 @@ class CatalogStudySessionTest extends TestCase
         $this->preview(['mode' => 'en', 'word_limit' => 80, 'catalog' => ['section' => 'all', 'status' => 'learning']], 52, 52, 0);
     }
 
-    public function test_all_statuses_include_only_marked_new_words_and_in_section_scheduled_reviews_within_the_limit(): void
+    public function test_all_statuses_include_only_marked_new_words_and_add_in_section_scheduled_reviews(): void
     {
         $user = User::factory()->create();
         $local = $outside = [];
@@ -218,20 +218,20 @@ class CatalogStudySessionTest extends TestCase
             'mode' => 'en', 'word_limit' => 10,
             'catalog' => ['section' => 'A0', 'status' => 'all', 'selected_ids' => [$marked->id, $markedOutside->id]],
         ];
-        $this->preview($input, 10, 6, 4, 1);
+        $this->preview($input, 10, 5, 5, 1);
         $this->assertDatabaseMissing('user_word_progress', ['user_id' => $user->id, 'word_id' => $marked->id]);
         $cards = collect($this->start($input)['cards']);
         $this->assertSame([$review->id], $cards->where('kind', 'review')->pluck('word.id')->all());
         $learning = $cards->where('kind', 'learning')->pluck('word.id')->all();
-        $this->assertCount(9, array_unique($learning));
+        $this->assertCount(10, array_unique($learning));
         $this->assertEmpty(array_diff($learning, [$marked->id, ...$local, ...$outside]));
-        $this->assertEmpty(array_diff([$marked->id, ...$local, ...array_slice($outside, 0, 2)], $learning));
+        $this->assertEmpty(array_diff([$marked->id, ...$local, ...array_slice($outside, 0, 3)], $learning));
         $this->assertDatabaseHas('user_word_progress', ['user_id' => $user->id, 'word_id' => $marked->id, 'learned_at' => null]);
         $this->assertDatabaseMissing('user_word_progress', ['user_id' => $user->id, 'word_id' => $unmarked->id]);
         $this->assertDatabaseMissing('user_word_progress', ['user_id' => $user->id, 'word_id' => $markedOutside->id]);
     }
 
-    public function test_planned_reviews_reserve_enough_learning_tasks_when_listening_is_optional(): void
+    public function test_preview_matches_the_draw_and_reviews_when_listening_is_optional(): void
     {
         $user = User::factory()->create();
         $user->forceFill(['study_settings' => ['methods' => ['en_card', 'listening'], 'accent' => 'en-GB']])->save();
@@ -245,15 +245,27 @@ class CatalogStudySessionTest extends TestCase
         $this->progress($user, $review, ['learned_at' => now()->subWeek(), 'next_review_at' => now()->subDay()]);
         $this->actingAs($user);
 
-        $input = ['word_limit' => 5, 'catalog' => ['section' => 'A0', 'status' => 'all']];
-        $this->preview($input, 5, 5, 0);
-        $first = $this->start($input);
-        $this->assertCount(5, array_unique($this->wordIds($first)));
-        $this->assertSame(['learning'], array_unique(array_column($first['cards'], 'kind')));
+        $input = [
+            'word_limit' => 5,
+            'catalog' => ['section' => 'A0', 'status' => 'all'],
+            'reviews' => ['min_gap' => 6, 'max_gap' => 6, 'horizon' => 60],
+        ];
+        for ($draw = 0; $draw < 4; $draw++) {
+            $request = $input + ['request_id' => (string) Str::uuid()];
+            $preview = $this->postJson('/api/study-sessions/preview', $request)
+                ->assertOk()->assertJsonPath('word_count', 5)->json();
+            $cards = collect($this->start($request)['cards']);
+            $mainCount = $cards->where('kind', 'learning')->count();
+            $this->assertSame($mainCount, $preview['learning_task_count']);
+            $this->assertSame($cards->where('kind', 'review')->count(), $preview['review_task_count']);
+            $this->assertSame((int) ($mainCount === 6), $preview['review_task_count']);
+        }
 
         $user->wordProgress()->whereIn('word_id', [$words[4]->id, $words[5]->id])->update(['shown_count' => 10]);
-        $this->preview($input, 5, 5, 0);
-        $second = $this->start($input);
+        $request = ['word_limit' => 4, 'catalog' => $input['catalog'], 'request_id' => (string) Str::uuid()];
+        $this->postJson('/api/study-sessions/preview', $request)->assertOk()
+            ->assertJsonPath('word_count', 4)->assertJsonPath('learning_task_count', 5)->assertJsonPath('review_task_count', 1);
+        $second = $this->start($request);
         $cards = collect($second['cards']);
         $this->assertCount(5, array_unique($this->wordIds($second)));
         $this->assertContains($words[3]->id, $this->wordIds($second));
@@ -409,7 +421,7 @@ class CatalogStudySessionTest extends TestCase
 
     private function preview(array $input, int $total, int $section, int $other, int $new = 0): void
     {
-        $this->postJson('/api/study-sessions/preview', $input)->assertOk()->assertExactJson([
+        $this->postJson('/api/study-sessions/preview', $input)->assertOk()->assertJson([
             'word_count' => $total, 'section_count' => $section, 'other_count' => $other, 'new_count' => $new,
         ]);
     }

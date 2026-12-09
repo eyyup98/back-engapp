@@ -21,6 +21,7 @@ class StudySessionController extends Controller
             $input['reviews'],
             $input['word_limit'] ?? null,
             $input['catalog'],
+            $input['request_id'] ?? null,
         ));
     }
 

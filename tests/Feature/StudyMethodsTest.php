@@ -26,7 +26,8 @@ class StudyMethodsTest extends TestCase
         $this->actingAs($first)->getJson('/api/me')->assertOk()
             ->assertJsonPath('user.study_settings.methods', ['ru_card']);
         $settings = ['methods' => ['listening', 'spelling'], 'accent' => 'en-US'];
-        $this->patchJson('/api/study-settings', $settings)->assertOk()->assertExactJson(['study_settings' => $settings]);
+        $this->patchJson('/api/study-settings', $settings)->assertOk()
+            ->assertExactJson(['study_settings' => $settings + ['tasks_per_word' => 'all']]);
         $this->patchJson('/api/study-settings', ['methods' => ['spelling', 'spelling'], 'accent' => 'en-CA'])
             ->assertUnprocessable()->assertJsonValidationErrors(['methods.0', 'methods.1', 'accent']);
         $this->getJson('/api/me')->assertJsonPath('user.study_settings.methods', $settings['methods'])

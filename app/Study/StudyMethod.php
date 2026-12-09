@@ -21,6 +21,30 @@ enum StudyMethod: string
         };
     }
 
+    public static function forCard(array $card): ?self
+    {
+        if (isset($card['method'])) {
+            return is_string($card['method']) ? self::tryFrom($card['method']) : null;
+        }
+        if (isset($card['spelling'])) {
+            return self::Spelling;
+        }
+
+        return match ($card['direction'] ?? null) {
+            Direction::RussianToEnglish->value => self::RussianCard,
+            Direction::EnglishToRussian->value => ($card['prompt'] ?? null) === '' ? self::Listening : self::EnglishCard,
+            default => null,
+        };
+    }
+
+    /** @param list<self> $methods
+     * @return list<self>
+     */
+    public static function availableForWord(Word $word, array $methods): array
+    {
+        return array_values(array_filter($methods, fn (self $method) => $method->availableFor($word)));
+    }
+
     public function direction(): Direction
     {
         return match ($this) {

@@ -22,8 +22,7 @@ final class CatalogStudySelection
             : collect();
         $now = now()->toImmutable();
         $isDue = fn (UserWordProgress $item) => $item->next_review_at?->lessThanOrEqualTo($now) === true;
-        $canReview = fn (UserWordProgress $item) => collect($methods)
-            ->contains(fn (StudyMethod $method) => $method->availableFor($item->word));
+        $canReview = fn (UserWordProgress $item) => $this->canStudy($item->word, $methods);
 
         if ($status === 'learned') {
             [$due, $later] = $learned->filter($canReview)->partition($isDue);
@@ -93,11 +92,7 @@ final class CatalogStudySelection
 
     private function canStudy(Word $word, array $methods): bool
     {
-        if (in_array(StudyMethod::Spelling, $methods, true) && ! StudyMethod::Spelling->availableFor($word)) {
-            return false;
-        }
-
-        return $methods !== [StudyMethod::Listening] || StudyMethod::Listening->availableFor($word);
+        return StudyMethod::availableForWord($word, $methods) !== [];
     }
 
     private function leastRecentlyReviewed(User $user, Collection $candidates): Collection

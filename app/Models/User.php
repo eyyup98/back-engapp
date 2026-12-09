@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Study\StudyMethod;
+use App\Study\TasksPerWord;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -42,13 +43,17 @@ class User extends Authenticatable
     public function resolvedStudySettings(): array
     {
         if ($this->study_settings !== null) {
-            return $this->study_settings;
+            return $this->study_settings + ['tasks_per_word' => TasksPerWord::All->value];
         }
 
         $legacyMode = $this->studySessions()->whereIn('mode', ['ru', 'en', 'mixed'])
             ->latest()->orderByDesc('id')->value('mode');
 
-        return ['methods' => StudyMethod::fromLegacyMode($legacyMode), 'accent' => 'en-GB'];
+        return [
+            'methods' => StudyMethod::fromLegacyMode($legacyMode),
+            'accent' => 'en-GB',
+            'tasks_per_word' => TasksPerWord::All->value,
+        ];
     }
 
     /**

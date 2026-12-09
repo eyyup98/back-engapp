@@ -10,21 +10,25 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Ramsey\Uuid\Uuid;
+use Random\Engine\Xoshiro256StarStar;
 use Random\Randomizer;
 
 final class PrepareStudySession
 {
     public function __construct(
         private readonly CatalogStudySelection $catalogSelection,
+        private readonly SingleStudyTasks $singleStudyTasks,
         private readonly Randomizer $randomizer = new Randomizer,
     ) {}
 
-    public function preview(User $user, ?string $mode, array $reviewSettings, ?int $wordLimit, array $catalog): array
+    public function preview(User $user, ?string $mode, array $reviewSettings, ?int $wordLimit, array $catalog, ?string $requestId = null): array
     {
-        return DB::transaction(function () use ($user, $mode, $reviewSettings, $wordLimit, $catalog): array {
-            $methods = $this->methods($mode, $user->resolvedStudySettings());
+        return DB::transaction(function () use ($user, $mode, $reviewSettings, $wordLimit, $catalog, $requestId): array {
+            $settings = $user->resolvedStudySettings();
+            $methods = $this->methods($mode, $settings);
+            $randomizer = $this->catalogRandomizer($user, $requestId) ?? new Randomizer;
 
-            return $this->catalogPlan($user, $catalog, $methods, $reviewSettings, $wordLimit)['summary'];
+            return $this->catalogPlan($user, $catalog, $methods, TasksPerWord::from($settings['tasks_per_word']), $reviewSettings, $wordLimit, $randomizer)['summary'];
         });
     }
 
@@ -54,24 +58,23 @@ final class PrepareStudySession
             }
 
             $methods = $this->methods($mode, $settings);
+            $tasksPerWord = TasksPerWord::from($settings['tasks_per_word']);
             $progress = $user->wordProgress()->forVisibleWords($user);
             if ($catalog === null) {
                 $active = $this->legacyLearningWords($user, $methods, $wordLimit);
-                $learning = $this->learningTasks($active, $methods);
+                $learning = $this->learningTasks($user, $active, $methods, $tasksPerWord, $this->methodsByWord($active, $methods));
                 $learned = (clone $progress)->whereNotNull('learned_at');
                 $reviewCount = $this->reviewLimit(count($learning), $learned->count(), $reviewSettings);
                 $reviews = $learned->where('next_review_at', '<=', now())
                     ->orderBy('next_review_at')->orderBy('id')->limit($reviewCount)->with('word')->get();
             } else {
-                $plan = $this->catalogPlan($user, $catalog, $methods, $reviewSettings, $wordLimit);
+                $randomizer = $this->catalogRandomizer($user, $requestId) ?? $this->randomizer;
+                $plan = $this->catalogPlan($user, $catalog, $methods, $tasksPerWord, $reviewSettings, $wordLimit, $randomizer);
                 if ($plan['summary']['word_count'] === 0) {
                     throw ValidationException::withMessages(['words' => 'Для этого подхода нет подходящих слов. Выберите другой раздел или статус.']);
                 }
-                $methodCount = count($methods);
-                $active = $plan['new']
-                    ->concat($this->selectLearningWords($plan['learning'], $plan['learning_slots'], $methodCount))
-                    ->concat($this->selectLearningWords($plan['other'], $plan['summary']['other_count'], $methodCount));
-                $learning = $this->learningTasks($active, $methods);
+                $active = $plan['active'];
+                $learning = $this->learningTasks($user, $active, $methods, $tasksPerWord, $plan['available']);
                 $reviews = $plan['reviews'];
             }
 
@@ -105,6 +108,14 @@ final class PrepareStudySession
         }, attempts: 3);
     }
 
+    private function catalogRandomizer(User $user, ?string $requestId): ?Randomizer
+    {
+        // Preview and start use the same word draw when the catalogue and progress have not changed.
+        return $requestId === null
+            ? null
+            : new Randomizer(new Xoshiro256StarStar(hash('sha256', $user->id.':'.$requestId, binary: true)));
+    }
+
     /** @return list<StudyMethod> */
     private function methods(?string $mode, array $settings): array
     {
@@ -119,37 +130,25 @@ final class PrepareStudySession
     private function legacyLearningWords(User $user, array $methods, ?int $wordLimit): Collection
     {
         $activeProgress = $user->wordProgress()->forVisibleWords($user)->whereNull('learned_at')->with('word');
-        $listeningOnly = $methods === [StudyMethod::Listening];
         if ($wordLimit !== null) {
             $activeProgress->leastShownFirst();
         }
-        $active = $activeProgress->get();
-        if ($listeningOnly) {
-            $active = $active
-                ->filter(fn (UserWordProgress $item) => StudyMethod::Listening->availableFor($item->word));
-        }
-
+        [$active, $unavailable] = $activeProgress->get()
+            ->partition(fn (UserWordProgress $item) => StudyMethod::availableForWord($item->word, $methods) !== []);
         if ($active->isEmpty()) {
-            $message = $listeningOnly
-                ? 'В изучении нет слов с озвучкой. Добавьте слова с записью или включите другой способ обучения.'
-                : 'Add words to study before starting a session.';
+            $message = match (true) {
+                $methods === [StudyMethod::Listening] => 'В изучении нет слов с озвучкой. Добавьте слова с записью или включите другой способ обучения.',
+                $methods === [StudyMethod::Spelling] && $unavailable->isNotEmpty() => 'Для составления слова нужны буквы или цифры. Проверьте карточки '.$unavailable->pluck('word.english')->implode(', ').'.',
+                $unavailable->isNotEmpty() => 'Нет слов, для которых доступны выбранные способы обучения.',
+                default => 'Add words to study before starting a session.',
+            };
             throw ValidationException::withMessages(['words' => $message]);
-        }
-
-        if (in_array(StudyMethod::Spelling, $methods, true)) {
-            [$active, $missing] = $active->partition(fn (UserWordProgress $item) => StudyMethod::Spelling->availableFor($item->word));
-            if ($active->isEmpty()) {
-                $missingWords = $missing->pluck('word.english')->implode(', ');
-                throw ValidationException::withMessages([
-                    'words' => "Для составления слова нужны буквы или цифры. Проверьте карточки $missingWords.",
-                ]);
-            }
         }
 
         return $wordLimit === null ? $active : $this->selectLearningWords($active, $wordLimit, count($methods));
     }
 
-    private function selectLearningWords(Collection $eligible, int $slots, int $methodCount): Collection
+    private function selectLearningWords(Collection $eligible, int $slots, int $methodCount, ?Randomizer $randomizer = null): Collection
     {
         if ($eligible->count() <= $slots) {
             return $eligible;
@@ -169,7 +168,7 @@ final class PrepareStudySession
             return $priority->concat($window);
         }
 
-        $keys = $this->randomizer->pickArrayKeys($window, $randomSlots);
+        $keys = ($randomizer ?? $this->randomizer)->pickArrayKeys($window, $randomSlots);
 
         return $priority->concat(array_intersect_key($window, array_flip($keys)));
     }
@@ -197,99 +196,55 @@ final class PrepareStudySession
         return $lower;
     }
 
-    private function catalogPlan(User $user, array $catalog, array $methods, array $settings, ?int $wordLimit): array
-    {
+    private function catalogPlan(
+        User $user,
+        array $catalog,
+        array $methods,
+        TasksPerWord $tasksPerWord,
+        array $settings,
+        ?int $wordLimit,
+        Randomizer $randomizer,
+    ): array {
         $candidates = $this->catalogSelection->candidates($user, $catalog, $methods, $wordLimit);
-        $available = $candidates['new']->count() + $candidates['learning']->count() + $candidates['other']->count();
-        $learningCount = min($available, $wordLimit ?? $available);
-        $reviews = $candidates['reviews'];
-        if ($catalog['status'] === 'all' && $reviews->isNotEmpty()) {
-            $reviews = $reviews->take($this->catalogReviewLimit($candidates, $learningCount, $methods, $settings, $wordLimit));
-        }
-
-        $reviewCount = $reviews->count();
-        if ($wordLimit !== null) {
-            $learningCount = min($learningCount, $wordLimit - $reviewCount);
-        }
+        $candidateCount = $candidates['new']->count() + $candidates['learning']->count() + $candidates['other']->count();
+        $learningCount = min($candidateCount, $wordLimit ?? $candidateCount);
         $newCount = min($learningCount, $candidates['new']->count());
         $learningSlots = min($learningCount - $newCount, $candidates['learning']->count());
-        $sectionCount = $newCount + $learningSlots + $reviewCount;
+        $otherCount = $learningCount - $newCount - $learningSlots;
+        $methodCount = count($methods);
+        $active = $candidates['new']->take($newCount)
+            ->concat($this->selectLearningWords($candidates['learning'], $learningSlots, $methodCount, $randomizer))
+            ->concat($this->selectLearningWords($candidates['other'], $otherCount, $methodCount, $randomizer));
+
+        $available = $this->methodsByWord($active, $methods);
+        $learningTaskCount = $tasksPerWord === TasksPerWord::One ? $learningCount : array_sum(array_map('count', $available));
+        $reviews = $candidates['reviews'];
+        if ($catalog['status'] === 'all') {
+            $reviews = $reviews->take($this->reviewLimit($learningTaskCount, $candidates['learned_count'], $settings));
+        }
+        $reviewOnly = $catalog['status'] === 'learned';
 
         return [
-            'new' => $candidates['new']->take($newCount),
-            'learning' => $candidates['learning'],
-            'learning_slots' => $learningSlots,
-            'other' => $candidates['other'],
+            'active' => $active,
+            'available' => $available,
             'reviews' => $reviews,
             'summary' => [
-                'word_count' => $learningCount + $reviewCount,
-                'section_count' => $sectionCount,
-                'other_count' => $learningCount - $newCount - $learningSlots,
+                'word_count' => $reviewOnly ? $reviews->count() : $learningCount,
+                'section_count' => $reviewOnly ? $reviews->count() : $learningCount - $otherCount,
+                'other_count' => $otherCount,
                 'new_count' => $newCount,
+                'learning_task_count' => $learningTaskCount,
+                'review_task_count' => $reviews->count(),
             ],
         ];
     }
 
-    private function catalogReviewLimit(
-        array $candidates,
-        int $learningCount,
-        array $methods,
-        array $settings,
-        ?int $wordLimit,
-    ): int {
-        $taskCounts = $this->minimumLearningTaskCounts($candidates, $methods, $learningCount);
-        $learnedCount = $candidates['learned_count'];
-        $limit = min($candidates['reviews']->count(), $this->reviewLimit($taskCounts[$learningCount], $learnedCount, $settings));
-        if ($wordLimit === null) {
-            return $limit;
-        }
-
-        // Reserve a slot per review and keep the normal spacing for the learning tasks that still fit.
-        $limit = min($limit, $wordLimit);
-        while ($limit > 0) {
-            $remaining = min($wordLimit - $limit, $learningCount);
-            if ($limit <= $this->reviewLimit($taskCounts[$remaining], $learnedCount, $settings)) {
-                break;
-            }
-            $limit--;
-        }
-
-        return $limit;
-    }
-
-    /** @return list<int> Minimum tasks for each number of learning slots, starting at zero. */
-    private function minimumLearningTaskCounts(array $candidates, array $methods, int $limit): array
+    /** @return array<int, list<StudyMethod>> */
+    private function methodsByWord(Collection $active, array $methods): array
     {
-        $methodCount = count($methods);
-        if (! in_array(StudyMethod::Listening, $methods, true)) {
-            return array_map(fn (int $slots) => $slots * $methodCount, range(0, $limit));
-        }
-
-        $tasks = [0];
-        foreach (['new', 'learning', 'other'] as $pool) {
-            $words = $candidates[$pool]->values();
-            $slots = min($words->count(), $limit - count($tasks) + 1);
-            if ($slots === 0) {
-                continue;
-            }
-
-            $recorded = [0];
-            foreach ($words as $item) {
-                $recorded[] = end($recorded) + (int) StudyMethod::Listening->availableFor($item->word);
-            }
-            $previous = end($tasks);
-            for ($count = 1; $count <= $slots; $count++) {
-                $randomSlots = $pool === 'new' ? 0 : $this->randomSlots($count);
-                $priority = $count - $randomSlots;
-                $end = $randomSlots === 0 ? $count : $this->randomWindowEnd($words, $count, $randomSlots, $methodCount);
-                $silent = $end - $recorded[$end];
-                // Every draw includes the recordings in the priority slots and any slots beyond the number of silent words in its range.
-                $recordings = max($recorded[$priority], $count - $silent);
-                $tasks[] = $previous + $count * ($methodCount - 1) + $recordings;
-            }
-        }
-
-        return $tasks;
+        return $active->mapWithKeys(fn (UserWordProgress $item) => [
+            $item->word_id => StudyMethod::availableForWord($item->word, $methods),
+        ])->all();
     }
 
     private function reviewLimit(int $learningCount, int $learnedCount, array $settings): int
@@ -346,23 +301,24 @@ final class PrepareStudySession
     }
 
     /** @param Collection<int, UserWordProgress> $active */
-    private function learningTasks(Collection $active, array $methods): array
+    private function learningTasks(User $user, Collection $active, array $methods, TasksPerWord $tasksPerWord, array $available): array
     {
         if ($active->isEmpty()) {
             return [];
         }
 
+        $usedMethods = array_merge(...array_values($available));
+        $methods = array_values(array_filter($methods, fn (StudyMethod $method) => in_array($method, $usedMethods, true)));
+        if ($tasksPerWord === TasksPerWord::One && count($methods) > 1) {
+            return $this->singleStudyTasks->assign($user, $active, $available);
+        }
+
         $words = $active->shuffle();
-        $recorded = [];
-        if (in_array(StudyMethod::Listening, $methods, true)) {
-            $recorded = $words->filter(fn (UserWordProgress $item) => StudyMethod::Listening->availableFor($item->word))
-                ->pluck('word_id')->flip()->all();
-            if ($recorded === []) {
-                $methods = array_values(array_filter($methods, fn (StudyMethod $method) => $method !== StudyMethod::Listening));
-            } elseif ($words->count() > 1 && count($recorded) === 1 && isset($recorded[$words->last()->word_id])) {
-                // Put the single word in the final round ahead of the others in the earlier rounds.
-                $words->prepend($words->pop());
-            }
+        $taskCounts = array_map('count', $available);
+        $finalRound = array_keys($taskCounts, max($taskCounts), strict: true);
+        if ($words->count() > 1 && $finalRound === [$words->last()->word_id]) {
+            // Put the only word in the final round ahead of the others in the earlier rounds.
+            $words->prepend($words->pop());
         }
 
         $methodCount = count($methods);
@@ -373,7 +329,7 @@ final class PrepareStudySession
             $round = 0;
             for ($offset = 0; $offset < $methodCount; $offset++) {
                 $method = $methods[($index + $offset * $roundStep) % $methodCount];
-                if ($method !== StudyMethod::Listening || isset($recorded[$item->word_id])) {
+                if (in_array($method, $available[$item->word_id], true)) {
                     $rounds[$round++][] = [$item, $method];
                 }
             }
