@@ -133,7 +133,7 @@ class PersonalWordTest extends TestCase
         $owner = User::factory()->create();
         $other = User::factory()->create();
         $candidate = $owner->personalWords()->create(['english' => 'private addition', 'russian' => 'личная запись', 'level' => 'A0']);
-        $learning = $owner->personalWords()->create(['english' => 'private learning', 'russian' => 'личное в изучении', 'level' => 'A0']);
+        $learning = $owner->personalWords()->create(['english' => 'private learning', 'russian' => 'личное в изучении']);
         $learned = $owner->personalWords()->create(['english' => 'private learned', 'russian' => 'личное выученное', 'level' => 'A0']);
         $removed = $owner->personalWords()->create(['english' => 'private removed', 'russian' => 'личное удалённое', 'level' => 'A0']);
         $other->personalWords()->create(['english' => 'foreign addition', 'russian' => 'чужая запись', 'level' => 'A0']);
@@ -149,6 +149,13 @@ class PersonalWordTest extends TestCase
             ->assertJsonPath('new_count', 1)->assertJsonPath('active_count', 21)->assertJsonPath('learned_count', 1)
             ->assertJsonPath('level_counts.0', [
                 'level' => 'A0', 'total_count' => 20, 'new_count' => 0, 'active_count' => 20, 'learned_count' => 0,
+            ])
+            ->assertJsonPath('personal_counts', [
+                'total_count' => 3, 'new_count' => 1, 'active_count' => 1, 'learned_count' => 1,
+            ]);
+        $this->actingAs($other)->getJson('/api/study-words')->assertOk()
+            ->assertJsonPath('personal_counts', [
+                'total_count' => 1, 'new_count' => 1, 'active_count' => 0, 'learned_count' => 0,
             ]);
     }
 

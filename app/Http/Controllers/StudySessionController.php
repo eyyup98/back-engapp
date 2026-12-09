@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Word;
 use App\Study\PrepareStudySession;
 use App\Study\SaveStudySession;
 use Illuminate\Http\JsonResponse;
@@ -10,18 +11,30 @@ use Illuminate\Validation\Rule;
 
 class StudySessionController extends Controller
 {
+    public function preview(Request $request, PrepareStudySession $prepare): JsonResponse
+    {
+        $input = $this->preparationInput($request, preview: true);
+
+        return response()->json($prepare->preview(
+            $request->user(),
+            $input['mode'] ?? null,
+            $input['reviews'],
+            $input['word_limit'] ?? null,
+            $input['catalog'],
+        ));
+    }
+
     public function store(Request $request, PrepareStudySession $prepare): JsonResponse
     {
-        $input = $request->validate([
-            'mode' => ['sometimes', 'required', Rule::in(['ru', 'en', 'mixed'])],
-            'word_limit' => ['nullable', 'integer:strict', 'min:1'],
-            'reviews' => ['sometimes', 'array:min_gap,max_gap,horizon', 'required_array_keys:min_gap,max_gap,horizon'],
-            'reviews.min_gap' => ['integer', 'min:1'],
-            'reviews.max_gap' => ['integer', 'gte:reviews.min_gap'],
-            'reviews.horizon' => ['integer', 'min:1'],
-        ]);
-        $settings = array_map(intval(...), $input['reviews'] ?? config('study.reviews'));
-        ['session' => $session, 'accent' => $accent] = $prepare->create($request->user(), $input['mode'] ?? null, $settings, $input['word_limit'] ?? null);
+        $input = $this->preparationInput($request);
+        ['session' => $session, 'accent' => $accent] = $prepare->create(
+            $request->user(),
+            $input['mode'] ?? null,
+            $input['reviews'],
+            $input['word_limit'] ?? null,
+            $input['catalog'] ?? null,
+            $input['request_id'] ?? null,
+        );
 
         return response()->json([
             'id' => $session->id,
@@ -30,6 +43,27 @@ class StudySessionController extends Controller
             'prepared_at' => $session->created_at,
             'cards' => $session->cards,
         ], 201);
+    }
+
+    private function preparationInput(Request $request, bool $preview = false): array
+    {
+        $input = $request->validate([
+            'mode' => ['sometimes', 'required', Rule::in(['ru', 'en', 'mixed'])],
+            'word_limit' => ['nullable', 'integer:strict', 'min:1'],
+            'catalog' => [$preview ? 'required' : 'sometimes', 'array:section,status,selected_ids', 'required_array_keys:section,status'],
+            'catalog.section' => ['required_with:catalog', 'string', Rule::in(['all', 'mine', ...Word::LEVELS])],
+            'catalog.status' => ['required_with:catalog', 'string', Rule::in(['all', 'new', 'learning', 'learned'])],
+            'catalog.selected_ids' => ['sometimes', 'array', 'list'],
+            'catalog.selected_ids.*' => ['required', 'integer:strict', 'min:1', 'distinct'],
+            'request_id' => ['sometimes', 'required', 'uuid'],
+            'reviews' => ['sometimes', 'array:min_gap,max_gap,horizon', 'required_array_keys:min_gap,max_gap,horizon'],
+            'reviews.min_gap' => ['integer', 'min:1'],
+            'reviews.max_gap' => ['integer', 'gte:reviews.min_gap'],
+            'reviews.horizon' => ['integer', 'min:1'],
+        ]);
+        $input['reviews'] = array_map(intval(...), $input['reviews'] ?? config('study.reviews'));
+
+        return $input;
     }
 
     public function complete(Request $request, SaveStudySession $save, string $session): JsonResponse

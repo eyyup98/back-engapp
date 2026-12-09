@@ -34,6 +34,11 @@ class UserWordProgress extends Model
         return $query->whereHas('word', fn (Builder $words) => $words->withTrashed($includeDeleted)->visibleTo($user));
     }
 
+    public function scopeLeastShownFirst(Builder $query): Builder
+    {
+        return $query->orderBy('shown_count')->orderBy('last_shown_at')->orderBy('word_id');
+    }
+
     public function isAfterStatusChange(CarbonImmutable $time): bool
     {
         $lastChange = $this->status_changed_at ?? $this->learned_at;

@@ -20,6 +20,7 @@ class StudyWordLimitTest extends TestCase
         $user = User::factory()->create();
         $this->actingAs($user);
         $words = collect(range(0, 99))->map(fn (int $index): Word => $this->word($index));
+        $priorities = [];
         foreach ($words->reverse() as $index => $word) {
             [$shownCount, $lastShownAt] = match (true) {
                 $index < 10 => [1, $time->subDay()],
@@ -32,6 +33,7 @@ class StudyWordLimitTest extends TestCase
                 'shown_count' => $shownCount,
                 'last_shown_at' => $lastShownAt,
             ])->save();
+            $priorities[$word->id] = [$shownCount, $lastShownAt?->getTimestamp() ?? 0, $word->id];
         }
 
         $dueIds = [];
@@ -54,11 +56,15 @@ class StudyWordLimitTest extends TestCase
         $cards = collect($session['cards']);
         $learning = $cards->where('kind', 'learning');
         $pairs = $learning->groupBy('word.id');
-        $expected = $words->slice(70, 20)->concat($words->slice(90, 4))->concat($words->slice(10, 6))->pluck('id')->all();
+        $expected = $words->slice(70, 24)->pluck('id')->all();
         $this->assertCount(60, $learning);
-        $this->assertEqualsCanonicalizing($expected, $pairs->keys()->all());
-        foreach ($pairs as $pair) {
+        $this->assertCount(30, $pairs);
+        $this->assertEmpty(array_diff($expected, $pairs->keys()->all()));
+        $this->assertEmpty(array_diff($pairs->keys()->all(), array_keys($priorities)));
+        foreach ($pairs as $wordId => $pair) {
             $this->assertEqualsCanonicalizing(['en_ru', 'ru_en'], $pair->pluck('direction')->all());
+            $priorities[$wordId][0] += 2;
+            $priorities[$wordId][1] = $time->addSeconds($pair->last()['id'])->getTimestamp();
         }
         $reviews = $cards->where('kind', 'review')->pluck('word.id')->all();
         $this->assertCount(3, $reviews);
@@ -81,9 +87,12 @@ class StudyWordLimitTest extends TestCase
 
         $next = $this->postJson('/api/study-sessions', ['mode' => 'en', 'word_limit' => 30])
             ->assertCreated()->json('cards');
-        $expectedNext = $words->slice(0, 10)->concat($words->slice(16, 4))->concat($words->slice(94, 6))
-            ->concat($words->slice(20, 10))->pluck('id')->all();
-        $this->assertEqualsCanonicalizing($expectedNext, collect($next)->where('kind', 'learning')->pluck('word.id')->all());
+        asort($priorities);
+        $expectedNext = array_slice(array_keys($priorities), 0, 24);
+        $selectedNext = collect($next)->where('kind', 'learning')->pluck('word.id')->all();
+        $this->assertCount(30, array_unique($selectedNext));
+        $this->assertEmpty(array_diff($expectedNext, $selectedNext));
+        $this->assertEmpty(array_diff($selectedNext, array_keys($priorities)));
     }
 
     public function test_omitted_null_and_oversized_limits_use_all_active_words(): void

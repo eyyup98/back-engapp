@@ -286,6 +286,7 @@ class VocabularyController extends Controller
             ->groupBy('words.level', 'words.owner_id')
             ->get();
         $sharedCounts = $counts->whereNull('owner_id')->keyBy('level');
+        $personalCounts = $counts->where('owner_id', $user->id);
 
         $levelCounts = array_map(static function (string $level) use ($sharedCounts): array {
             $row = $sharedCounts->get($level);
@@ -304,6 +305,12 @@ class VocabularyController extends Controller
             'active_count' => (int) $counts->sum('active_count'),
             'learned_count' => (int) $counts->sum('learned_count'),
             'level_counts' => $levelCounts,
+            'personal_counts' => [
+                'total_count' => (int) $personalCounts->sum('total_count'),
+                'new_count' => (int) $personalCounts->sum('new_count'),
+                'active_count' => (int) $personalCounts->sum('active_count'),
+                'learned_count' => (int) $personalCounts->sum('learned_count'),
+            ],
         ];
     }
 

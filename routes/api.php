@@ -37,6 +37,7 @@ Route::middleware('web')->group(function () {
         Route::post('/study-words/{wordId}/relearn', [VocabularyController::class, 'relearn'])->whereNumber('wordId');
 
         Route::patch('/study-settings', [StudySettingsController::class, 'update']);
+        Route::post('/study-sessions/preview', [StudySessionController::class, 'preview']);
         Route::post('/study-sessions', [StudySessionController::class, 'store']);
         Route::post('/study-sessions/{session}/completion', [StudySessionController::class, 'complete'])->whereUuid('session');
     });

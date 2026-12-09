@@ -115,42 +115,37 @@ final class StudyStatistics
             return [$words, $days];
         }
 
-        $sessions = $user->studySessions()->whereNotNull('completed_at')->whereNotNull('history')->select('id', 'cards', 'history');
-        foreach ($sessions->lazyById(25) as $session) {
-            $cards = array_column($session->cards, null, 'id');
-            foreach ($session->history['presentations'] ?? [] as $presentation) {
-                $card = $cards[$presentation['card_id']] ?? null;
-                $wordId = $card['word']['id'] ?? null;
-                if ($wordId === null || ! $progress->has($wordId)) {
-                    continue;
-                }
-
-                $shownAt = CarbonImmutable::parse($presentation['shown_at'])->setTimezone($timezone);
-                $review = $card['kind'] === 'review';
-                $counts = $words[$wordId] ?? self::WORD_COUNTS;
-                $counts['first_shown_at'] = min($counts['first_shown_at'] ?? $shownAt, $shownAt);
-                $counts['last_shown_at'] = max($counts['last_shown_at'] ?? $shownAt, $shownAt);
-                if ($review) {
-                    $counts['last_review_at'] = max($counts['last_review_at'] ?? $shownAt, $shownAt);
-                }
-
-                if (($presentation['action']['type'] ?? null) === 'learned') {
-                    $learnedAt = CarbonImmutable::parse($presentation['action']['at'])->setTimezone($timezone);
-                    if ($since === null || $learnedAt->greaterThanOrEqualTo($since)) {
-                        $date = $learnedAt->toDateString();
-                        $counts['learned_days'][$date] = ($counts['learned_days'][$date] ?? 0) + 1;
-                    }
-                }
-
-                if ($since === null || $shownAt->greaterThanOrEqualTo($since)) {
-                    $day = $shownAt->toDateString();
-                    $days[$day] ??= self::BUCKET;
-                    $days[$day]['word_ids'][$wordId] = true;
-                    $this->recordPresentation($counts, $days[$day], $shownAt, $card, $presentation, $review);
-                }
-
-                $words[$wordId] = $counts;
+        foreach (StudyHistory::presentations($user) as [$card, $presentation]) {
+            $wordId = $card['word']['id'] ?? null;
+            if ($wordId === null || ! $progress->has($wordId)) {
+                continue;
             }
+
+            $shownAt = CarbonImmutable::parse($presentation['shown_at'])->setTimezone($timezone);
+            $review = $card['kind'] === 'review';
+            $counts = $words[$wordId] ?? self::WORD_COUNTS;
+            $counts['first_shown_at'] = min($counts['first_shown_at'] ?? $shownAt, $shownAt);
+            $counts['last_shown_at'] = max($counts['last_shown_at'] ?? $shownAt, $shownAt);
+            if ($review) {
+                $counts['last_review_at'] = max($counts['last_review_at'] ?? $shownAt, $shownAt);
+            }
+
+            if (($presentation['action']['type'] ?? null) === 'learned') {
+                $learnedAt = CarbonImmutable::parse($presentation['action']['at'])->setTimezone($timezone);
+                if ($since === null || $learnedAt->greaterThanOrEqualTo($since)) {
+                    $date = $learnedAt->toDateString();
+                    $counts['learned_days'][$date] = ($counts['learned_days'][$date] ?? 0) + 1;
+                }
+            }
+
+            if ($since === null || $shownAt->greaterThanOrEqualTo($since)) {
+                $day = $shownAt->toDateString();
+                $days[$day] ??= self::BUCKET;
+                $days[$day]['word_ids'][$wordId] = true;
+                $this->recordPresentation($counts, $days[$day], $shownAt, $card, $presentation, $review);
+            }
+
+            $words[$wordId] = $counts;
         }
 
         return [$words, $days];
