@@ -35,7 +35,7 @@ class SessionTest extends TestCase
                 'name' => $user->name,
                 'email' => $user->email,
                 'can_sync_english_galaxy' => false,
-                'study_settings' => ['methods' => ['ru_card', 'en_card'], 'accent' => 'en-GB', 'tasks_per_word' => 'all'],
+                'study_settings' => ['methods' => ['ru_card', 'en_card'], 'accent' => 'en-GB', 'tasks_per_word' => 'all', 'show_illustrations' => true],
             ],
         ]);
         $this->getJson('/api/me')->assertOk()->assertJsonPath('user.id', $user->id);

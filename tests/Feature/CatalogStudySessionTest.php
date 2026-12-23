@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\StudySession;
 use App\Models\User;
 use App\Models\UserWordProgress;
 use App\Models\Word;
@@ -79,6 +80,167 @@ class CatalogStudySessionTest extends TestCase
         }
 
         $this->assertEqualsCanonicalizing($ids, $this->wordIds($this->start($base + ['word_limit' => 132])));
+    }
+
+    public function test_learning_splits_slots_between_priority_random_and_oldest_omitted_words(): void
+    {
+        $this->freezeSecond();
+        $user = User::factory()->create();
+        $ordinary = [];
+        foreach (range(1, 120) as $index) {
+            $word = $this->word("ordinary $index");
+            $this->progress($user, $word);
+            $ordinary[] = $word->id;
+        }
+        $old = [];
+        foreach ([24, 60, 15, 42, 30] as $days) {
+            $word = $this->word("omitted for $days days");
+            $this->progress($user, $word, ['shown_count' => 40, 'last_shown_at' => now()->subDays($days)]);
+            $this->completedSession($user, $days, [$word->id]);
+            $old[] = $word->id;
+        }
+        $oldestFirst = [$old[1], $old[3], $old[4], $old[0], $old[2]];
+        $anchor = $this->word('recent in another section', 'B1');
+        foreach ([3, 2, 1] as $days) {
+            $this->completedSession($user, $days, [$anchor->id], $old);
+        }
+        $this->actingAs($user);
+        $base = ['mode' => 'en', 'catalog' => ['section' => 'A0', 'status' => 'learning']];
+
+        $quotas = [
+            5 => [3, 1, 1],
+            10 => [7, 2, 1],
+            20 => [16, 3, 1],
+            30 => [24, 4, 2],
+            40 => [33, 5, 2],
+            60 => [50, 7, 3],
+            80 => [67, 9, 4],
+            100 => [84, 11, 5],
+        ];
+        foreach ($quotas as $slots => [$priority, $random, $byAge]) {
+            $window = array_slice($ordinary, $priority, 2 * ($random + $byAge), preserve_keys: true);
+            $draw = (new Randomizer(new Mt19937($slots)))->pickArrayKeys($window, $random);
+            $this->instance(Randomizer::class, new Randomizer(new Mt19937($slots)));
+
+            $input = $base + ['word_limit' => $slots];
+            $this->preview($input, $slots, $slots, 0);
+            $selected = $this->wordIds($this->start($input));
+            $this->assertCount($slots, array_unique($selected));
+            $this->assertEqualsCanonicalizing([
+                ...array_slice($ordinary, 0, $priority),
+                ...array_intersect_key($window, array_flip($draw)),
+                ...array_slice($oldestFirst, 0, $byAge),
+            ], $selected);
+        }
+
+        $this->assertEqualsCanonicalizing([...$ordinary, ...$old], $this->wordIds($this->start($base + ['word_limit' => 125])));
+    }
+
+    public function test_oldest_word_with_forty_shows_enters_only_after_three_nonempty_sessions(): void
+    {
+        $this->freezeSecond();
+        [$user, $anotherUser] = User::factory()->count(2)->create();
+        $ids = [];
+        foreach ([1, 2, 3, 8, 9, 10, 14, 15, 40, 40] as $index => $count) {
+            $word = $this->word('sample '.($index + 1));
+            $days = match ($index) {
+                8 => 30,
+                9 => 60,
+                default => 2,
+            };
+            $this->progress($user, $word, ['shown_count' => $count, 'last_shown_at' => now()->subDays($days)]);
+            $ids[] = $word->id;
+        }
+        $skipped = [$ids[8], $ids[9]];
+        $shown = array_slice($ids, 3, 5);
+        $this->completedSession($user, 4, [$shown[0]], $skipped);
+        $this->completedSession($user, 3, [$shown[1]], $skipped);
+        $this->completedSession($user, 1, [], $skipped);
+        $this->completedSession($user, 0, [$ids[9]])->forceFill(['completed_at' => null])->save();
+        foreach ([3, 2, 1] as $days) {
+            $this->completedSession($anotherUser, $days, [$ids[9]]);
+        }
+        $this->actingAs($user);
+        $base = ['mode' => 'en', 'word_limit' => 5];
+        $catalog = ['catalog' => ['section' => 'A0', 'status' => 'learning']];
+        $window = array_slice($ids, 3, 3, preserve_keys: true);
+        $draw = (new Randomizer(new Mt19937(5)))->pickArrayKeys($window, 2);
+        $this->instance(Randomizer::class, new Randomizer(new Mt19937(5)));
+        $this->assertEqualsCanonicalizing([
+            ...array_slice($ids, 0, 3), ...array_intersect_key($window, array_flip($draw)),
+        ], $this->wordIds($this->start($base + $catalog)));
+
+        $this->completedSession($user, 2, $shown, $skipped);
+        $this->completedSession($user, 60, [$ids[9]]);
+        $this->completedSession($user, 30, [$ids[8]]);
+        $draw = (new Randomizer(new Mt19937(5)))->pickArrayKeys($window, 1);
+        $expected = [...array_slice($ids, 0, 3), ...array_intersect_key($window, array_flip($draw)), $ids[9]];
+        foreach ([$base + $catalog, $base] as $input) {
+            $this->instance(Randomizer::class, new Randomizer(new Mt19937(5)));
+            $this->assertEqualsCanonicalizing($expected, $this->wordIds($this->start($input)));
+        }
+    }
+
+    public function test_learning_reuses_an_unfilled_age_slot_and_avoids_drawing_the_old_word_twice(): void
+    {
+        $this->freezeSecond();
+        $user = User::factory()->create();
+        $ids = [];
+        foreach (range(1, 39) as $index) {
+            $word = $this->word("never shown $index");
+            $this->progress($user, $word);
+            $ids[] = $word->id;
+        }
+        $old = $this->word('old inside the random window');
+        $this->progress($user, $old, ['shown_count' => 1, 'last_shown_at' => now()->subDays(10)]);
+        $recent = $this->word('old but recently completed offline');
+        $this->progress($user, $recent, ['shown_count' => 40, 'last_shown_at' => now()->subDays(20)]);
+        $anchor = $this->word('recent elsewhere', 'B1');
+        $this->completedSession($user, 10, [$old->id]);
+        $this->completedSession($user, 3, [$recent->id], shownDaysAgo: 20);
+        $this->completedSession($user, 2, [$anchor->id], [$recent->id]);
+        $this->completedSession($user, 1, [$anchor->id], [$old->id, $recent->id]);
+
+        $this->actingAs($user);
+        $input = ['mode' => 'en', 'word_limit' => 40, 'catalog' => ['section' => 'A0', 'status' => 'learning']];
+        $this->preview($input, 40, 40, 0);
+        $this->assertEqualsCanonicalizing([...$ids, $old->id], $this->wordIds($this->start($input)));
+    }
+
+    public function test_other_sections_use_their_own_age_quota_and_eligible_methods(): void
+    {
+        $this->freezeSecond();
+        $user = User::factory()->create();
+        $user->forceFill(['study_settings' => ['methods' => ['listening'], 'accent' => 'en-GB']])->save();
+        $audio = ['en-GB' => ['url' => 'https://example.test/recording.mp3']];
+        $local = $other = [];
+        foreach (range(1, 21) as $index) {
+            $word = $this->word("local audio $index");
+            $word->update(['audio' => $audio]);
+            $this->progress($user, $word);
+            $local[] = $word->id;
+        }
+        foreach (range(1, 10) as $index) {
+            $word = $this->word("outside audio $index", 'A1');
+            $word->update(['audio' => $audio]);
+            $this->progress($user, $word, $index < 9 ? [] : ['shown_count' => 40, 'last_shown_at' => now()->subDays($index)]);
+            $other[] = $word->id;
+        }
+        $silent = $this->word('old without recording', 'A1');
+        $this->progress($user, $silent, ['shown_count' => 40, 'last_shown_at' => now()->subDays(90)]);
+        foreach ([3, 2, 1] as $days) {
+            $this->completedSession($user, $days, [$local[0]], array_slice($other, -2));
+        }
+
+        $this->actingAs($user);
+        $input = ['word_limit' => 26, 'catalog' => ['section' => 'A0', 'status' => 'learning']];
+        $this->preview($input, 26, 21, 5);
+        $cards = $this->start($input)['cards'];
+        $selected = array_column(array_column($cards, 'word'), 'id');
+        $this->assertCount(26, array_unique($selected));
+        $this->assertEmpty(array_diff([...$local, ...array_slice($other, 0, 3), $other[9]], $selected));
+        $this->assertCount(1, array_intersect([$other[8], $other[9], $silent->id], $selected));
+        $this->assertSame(['listening'], array_unique(array_column($cards, 'method')));
     }
 
     public function test_hundred_learning_slots_use_the_hundredth_show_count_plus_the_enabled_methods(): void
@@ -417,6 +579,24 @@ class CatalogStudySessionTest extends TestCase
         $progress->forceFill($fields)->save();
 
         return $progress->refresh();
+    }
+
+    private function completedSession(User $user, int $daysAgo, array $shown, array $skipped = [], ?int $shownDaysAgo = null): StudySession
+    {
+        $cards = $presentations = [];
+        $shownAt = now()->subDays($shownDaysAgo ?? $daysAgo)->toISOString();
+        foreach ([...$shown, ...$skipped] as $index => $wordId) {
+            $cardId = $index + 1;
+            $cards[] = ['id' => $cardId, 'word' => ['id' => $wordId]];
+            if ($index < count($shown)) {
+                $presentations[] = ['card_id' => $cardId, 'shown_at' => $shownAt];
+            }
+        }
+
+        $session = $user->studySessions()->make(['mode' => 'en', 'cards' => $cards]);
+        $session->forceFill(['completed_at' => now()->subDays($daysAgo), 'history' => ['presentations' => $presentations]])->save();
+
+        return $session;
     }
 
     private function preview(array $input, int $total, int $section, int $other, int $new = 0): void

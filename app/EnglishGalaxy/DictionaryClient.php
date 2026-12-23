@@ -91,6 +91,7 @@ class DictionaryClient
             'words.*.translation' => ['required', 'string'],
             'words.*.transcription' => ['nullable', 'string'],
             'words.*.level' => ['nullable'],
+            'words.*.image' => ['nullable'],
             'words.*.translations' => ['nullable', 'array', 'list'],
             'words.*.translations.*' => ['string'],
             'words.*.studyProgress' => ['nullable', 'integer'],

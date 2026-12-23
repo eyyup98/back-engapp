@@ -143,6 +143,14 @@ class ImportEngAppWords extends Command
             Word::query()->insert($rows);
         }
 
+        DB::table('word_translations')->insertUsing(
+            ['word_id', 'russian', 'position'],
+            DB::table('words')->select('id', 'russian')->selectRaw('0')->whereNotExists(
+                fn ($query) => $query->selectRaw('1')->from('word_translations')
+                    ->whereColumn('word_translations.word_id', 'words.id')->where('position', 0)
+            ),
+        );
+
         return count($newWords);
     }
 }

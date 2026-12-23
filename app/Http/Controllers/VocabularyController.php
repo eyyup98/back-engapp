@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\Word;
+use App\Models\WordTranslation;
 use App\Study\SavePersonalWord;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -11,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -18,7 +20,7 @@ class VocabularyController extends Controller
 {
     private const WORD_STATUS = <<<'SQL'
         case
-            when progress.word_id is null then 'new'
+            when progress.translation_id is null then 'new'
             when progress.learned_at is null then 'learning'
             else 'learned'
         end
@@ -26,8 +28,8 @@ class VocabularyController extends Controller
 
     private const WORD_COUNTS = <<<'SQL'
         count(*) as total_count,
-        count(*) - count(progress.word_id) as new_count,
-        count(progress.word_id) - count(progress.learned_at) as active_count,
+        count(*) - count(progress.translation_id) as new_count,
+        count(progress.translation_id) - count(progress.learned_at) as active_count,
         count(progress.learned_at) as learned_count
         SQL;
 
@@ -43,19 +45,43 @@ class VocabularyController extends Controller
         ]);
         $user = $request->user();
 
-        $words = $this->catalog($user)
+        $words = $this->catalog($user, $filters['status'] ?? null)
             ->when(($filters['source'] ?? null) === 'mine', fn (Builder $query) => $query->where('words.owner_id', $user->id))
-            ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query
-                ->whereRaw(self::WORD_STATUS.' = ?', [$status]))
             ->when($filters['level'] ?? null, fn (Builder $query, string $level) => $query->where('level', $level))
-            ->when(isset($filters['search']), function (Builder $query) use ($filters): void {
+            ->when(isset($filters['search']), function (Builder $query) use ($filters, $user): void {
                 $pattern = '%'.$filters['search'].'%';
                 $query->where(fn (Builder $matches) => $matches
                     ->whereLike('english', $pattern)
-                    ->orWhereLike('russian', $pattern));
+                    ->orWhereHas('translations', fn (Builder $translations) => $this->translationsWithProgress($translations, $user, $filters['status'] ?? null)
+                        ->whereLike('word_translations.russian', $pattern)));
             });
 
-        return response()->json($this->orderCatalog($words, $filters)->paginate(30)->appends($filters));
+        return response()->json($this->orderCatalog($words, $filters)->paginate(30)->appends($filters)
+            ->through(function (Word $word): Word {
+                $word->russian = $word->translations->pluck('russian')->implode(', ');
+
+                return $word;
+            }));
+    }
+
+    public function addTranslation(Request $request, string $wordId): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canSyncEnglishGalaxy(), 403);
+        $fields = $request->validate(['russian' => 'required|string|max:255']);
+        $russian = Str::squish($fields['russian']);
+        if ($russian === '') {
+            throw ValidationException::withMessages(['russian' => 'Введите перевод.']);
+        }
+
+        return response()->json(DB::transaction(function () use ($user, $wordId, $russian): array {
+            $word = Word::shared()->lockForUpdate()->findOrFail($wordId);
+            $translations = $word->translations()->get();
+            $translation = $translations->first(fn (WordTranslation $entry) => Str::lower(Str::squish($entry->russian)) === Str::lower($russian));
+            $translation ??= $word->translations()->create(['russian' => $russian, 'position' => $translations->max('position') + 1]);
+
+            return ['translation_id' => $translation->id, ...$this->wordWithTotals($user, $word)];
+        }));
     }
 
     public function storePersonal(Request $request, SavePersonalWord $personalWords): JsonResponse
@@ -80,7 +106,8 @@ class VocabularyController extends Controller
             $word->fill($request->validate(SavePersonalWord::rules(partial: true)));
 
             if ($word->isDirty(['english', 'russian']) && Word::withTrashed()->visibleTo($user)
-                ->where($word->only(['english', 'russian']))->whereKeyNot($word->id)->exists()) {
+                ->where('english', $word->english)->whereHas('translations', fn (Builder $query) => $query->where('russian', $word->russian))
+                ->whereKeyNot($word->id)->exists()) {
                 throw ValidationException::withMessages([
                     'english' => 'This pair already exists in your personal dictionary or the shared dictionary.',
                 ]);
@@ -114,7 +141,7 @@ class VocabularyController extends Controller
         $user = $request->user();
         $words = $user->wordProgress()
             ->forVisibleWords($user)
-            ->with('word')
+            ->with(['word', 'translation'])
             ->orderBy('id')
             ->paginate(30);
 
@@ -125,13 +152,16 @@ class VocabularyController extends Controller
     {
         $user = $request->user();
         $selection = $request->validate([
-            'word_ids' => ['required_without:count', 'prohibits:count,level,section,request_id', 'array', 'list', 'min:1'],
+            'word_ids' => ['required_without_all:count,translation_ids', 'prohibits:count,level,section,request_id,translation_ids', 'array', 'list', 'min:1'],
             'word_ids.*' => [
                 'required', 'integer', 'distinct',
                 Rule::exists('words', 'id')->where(fn (QueryBuilder $query) => $query
                     ->whereIn('id', Word::visibleTo($user)->select('words.id'))),
             ],
-            'count' => ['required_without:word_ids', 'integer', 'min:1'],
+            'translation_ids' => ['required_without_all:count,word_ids', 'prohibits:count,level,section,request_id,word_ids', 'array', 'list', 'min:1'],
+            'translation_ids.*' => ['required', 'integer', 'distinct', Rule::exists('word_translations', 'id')
+                ->where(fn (QueryBuilder $query) => $query->whereIn('word_id', Word::visibleTo($user)->select('words.id')))],
+            'count' => ['required_without_all:word_ids,translation_ids', 'integer', 'min:1'],
             'level' => ['nullable', Rule::in(Word::LEVELS)],
             'section' => ['nullable', 'string', 'prohibits:level', Rule::in(['all', 'mine', ...Word::LEVELS])],
             'request_id' => ['nullable', 'uuid'],
@@ -151,23 +181,30 @@ class VocabularyController extends Controller
                     return ['added_word_ids' => json_decode($previous->added_word_ids, true, flags: JSON_THROW_ON_ERROR), ...$this->totals($user)];
                 }
             }
-            $available = Word::query()->whereNotIn('id', $user->wordProgress()->select('word_id'));
+            $available = Word::query()->join('word_translations', 'word_translations.word_id', '=', 'words.id')
+                ->whereNotIn('word_translations.id', $user->wordProgress()->select('translation_id'));
 
-            $ids = isset($selection['word_ids'])
-                ? $available->visibleTo($user)->whereKey($selection['word_ids'])->orderBy('id')->pluck('id')
-                : $this->randomWordIds($available, $user, $selection);
+            $ids = match (true) {
+                isset($selection['word_ids']) => $available->visibleTo($user)->whereKey($selection['word_ids'])
+                    ->where('word_translations.position', 0)->orderBy('words.id')->pluck('word_translations.id'),
+                isset($selection['translation_ids']) => $available->visibleTo($user)
+                    ->whereIntegerInRaw('word_translations.id', $selection['translation_ids'])->orderBy('word_translations.id')->pluck('word_translations.id'),
+                default => $this->randomWordIds($available, $user, $selection),
+            };
+            $translations = WordTranslation::whereIn('id', $ids)->get()->keyBy('id');
 
             if ($ids->isNotEmpty()) {
                 $now = now();
                 $user->wordProgress()->insert($ids->map(fn (int $id) => [
                     'user_id' => $user->id,
-                    'word_id' => $id,
+                    'word_id' => $translations[$id]->word_id,
+                    'translation_id' => $id,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ])->all());
             }
 
-            $addedIds = $ids->values()->all();
+            $addedIds = $ids->map(fn (int $id) => $translations[$id]->word_id)->values()->all();
             if ($requestId !== null) {
                 DB::table('study_word_additions')->insert([
                     'user_id' => $user->id,
@@ -193,13 +230,16 @@ class VocabularyController extends Controller
                 default => $available->shared()->where('level', $section),
             };
 
-            return $available->inRandomOrder()->limit(min((int) $selection['count'], $available->count()))->pluck('id');
+            return $available->orderBy('word_translations.position')->inRandomOrder()
+                ->get(['word_translations.id', 'word_translations.word_id'])->unique('word_id')->take((int) $selection['count'])->pluck('id');
         }
 
         $available->shared()->when($selection['level'] ?? null, fn (Builder $query, string $level) => $query->where('level', $level));
-        $count = min((int) $selection['count'], $available->count());
+        $count = min((int) $selection['count'], (clone $available)->distinct()->count('words.id'));
 
-        return $available->orderBy('frequency_rank')->orderBy('id')->limit($count * 3)->pluck('id')->shuffle()->take($count);
+        return $available->orderBy('word_translations.position')->orderBy('frequency_rank')->orderBy('words.id')
+            ->get(['word_translations.id', 'word_translations.word_id', 'word_translations.position'])->unique('word_id')->take($count * 3)
+            ->groupBy('position')->flatMap(fn ($group) => $group->pluck('id')->shuffle())->take($count);
     }
 
     public function learn(Request $request, string $wordId): JsonResponse
@@ -216,33 +256,52 @@ class VocabularyController extends Controller
     {
         $result = DB::transaction(function () use ($request, $wordId, $learned): array {
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
-            $progress = $user->wordProgress()->forVisibleWords($user)->where('word_id', $wordId)->firstOrFail();
+            $fields = $request->validate(['translation_id' => ['sometimes', 'required', 'integer', 'min:1']]);
+            $translationId = $fields['translation_id'] ?? WordTranslation::where('word_id', $wordId)->where('position', 0)->value('id');
+            $progress = $user->wordProgress()->forVisibleWords($user)->where('word_id', $wordId)
+                ->where('translation_id', $translationId)->firstOrFail();
             if ($learned !== ($progress->learned_at !== null)) {
                 $progress->setLearnedStatus($learned, now()->toImmutable());
                 $progress->save();
             }
 
-            return ['word_id' => $progress->word_id, 'status' => $learned ? 'learned' : 'learning', ...$this->totals($user)];
+            return ['word_id' => $progress->word_id, ...$fields, 'status' => $learned ? 'learned' : 'learning', ...$this->totals($user)];
         });
 
         return response()->json($result);
     }
 
-    private function catalog(User $user): Builder
+    private function catalog(User $user, ?string $status = null): Builder
     {
-        return $this->visibleWordsWithProgress($user)
+        $translations = $this->translationsWithProgress(WordTranslation::query(), $user, $status);
+        $grouped = (clone $translations)->select('word_translations.word_id')
+            ->selectRaw('min(case when progress.translation_id is null then 0 when progress.learned_at is null then 1 else 2 end) as status_rank')
+            ->groupBy('word_translations.word_id');
+
+        return Word::visibleTo($user)->joinSub($grouped, 'catalog_progress', 'catalog_progress.word_id', '=', 'words.id')
             ->select('words.*')
-            ->selectRaw('progress.word_id is not null as is_added')
-            ->selectRaw(self::WORD_STATUS.' as status')
-            ->withCasts(['is_added' => 'boolean']);
+            ->selectRaw('catalog_progress.status_rank > 0 as is_added')
+            ->selectRaw("case catalog_progress.status_rank when 0 then 'new' when 1 then 'learning' else 'learned' end as status")
+            ->withCasts(['is_added' => 'boolean'])
+            ->withCount('translations')
+            ->with(['translations' => fn ($relation) => $this->translationsWithProgress($relation->getQuery(), $user, $status)
+                ->select('word_translations.*')->selectRaw(self::WORD_STATUS.' as status')]);
+    }
+
+    private function translationsWithProgress(Builder $query, User $user, ?string $status): Builder
+    {
+        $progress = $user->wordProgress()->select('translation_id', 'learned_at');
+
+        return $query->leftJoinSub($progress, 'progress', 'progress.translation_id', '=', 'word_translations.id')
+            ->when($status !== null, fn (Builder $query) => $query->whereRaw(self::WORD_STATUS.' = ?', [$status]));
     }
 
     private function visibleWordsWithProgress(User $user): Builder
     {
-        $progress = $user->wordProgress()->select('word_id', 'learned_at');
+        $progress = $user->wordProgress()->select('translation_id', 'learned_at');
 
-        return Word::visibleTo($user)
-            ->leftJoinSub($progress, 'progress', 'progress.word_id', '=', 'words.id');
+        return Word::visibleTo($user)->join('word_translations', 'word_translations.word_id', '=', 'words.id')
+            ->leftJoinSub($progress, 'progress', 'progress.translation_id', '=', 'word_translations.id');
     }
 
     private function orderCatalog(Builder $query, array $filters): Builder
@@ -264,8 +323,7 @@ class VocabularyController extends Controller
 
         match ($sort) {
             'english' => $query->orderBy(DB::raw('lower(words.english)'), $direction),
-            'status' => $query->orderBy(DB::raw('progress.word_id is not null'), $direction)
-                ->orderBy(DB::raw('progress.learned_at is not null'), $direction),
+            'status' => $query->orderBy('catalog_progress.status_rank', $direction),
             'section' => $query->orderBy(DB::raw('case when words.owner_id is not null then 2 when words.level is null then 1 else 0 end'), $direction)
                 ->orderBy(DB::raw('case when words.owner_id is null then words.level end'), $direction),
         };

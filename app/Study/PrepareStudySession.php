@@ -50,6 +50,7 @@ final class PrepareStudySession
                 $sessionId = Uuid::uuid5($requestId, json_encode([
                     'engapp:catalog-session', $user->id, $mode, $wordLimit, $reviewSettings,
                     $catalog['section'], $catalog['status'], $catalog['selected_ids'] ?? [],
+                    ...(! empty($catalog['selected_translation_ids']) ? [$catalog['selected_translation_ids']] : []),
                 ], JSON_THROW_ON_ERROR))->toString();
                 $saved = $user->studySessions()->find($sessionId);
                 if ($saved !== null) {
@@ -66,7 +67,7 @@ final class PrepareStudySession
                 $learned = (clone $progress)->whereNotNull('learned_at');
                 $reviewCount = $this->reviewLimit(count($learning), $learned->count(), $reviewSettings);
                 $reviews = $learned->where('next_review_at', '<=', now())
-                    ->orderBy('next_review_at')->orderBy('id')->limit($reviewCount)->with('word')->get();
+                    ->orderBy('next_review_at')->orderBy('id')->limit($reviewCount)->with(['word.translations', 'translation'])->get();
             } else {
                 $randomizer = $this->catalogRandomizer($user, $requestId) ?? $this->randomizer;
                 $plan = $this->catalogPlan($user, $catalog, $methods, $tasksPerWord, $reviewSettings, $wordLimit, $randomizer);
@@ -80,12 +81,12 @@ final class PrepareStudySession
 
             $options = $methods === [StudyMethod::Spelling]
                 ? null
-                : new AnswerOptions(Word::visibleTo($user)->orderBy('frequency_rank')->orderBy('id')->get());
+                : new AnswerOptions(Word::visibleTo($user)->with('translations')->orderBy('frequency_rank')->orderBy('id')->get());
             $familiar = (clone $progress)->where('shown_count', '>', 0)->pluck('word_id')
                 ->mapWithKeys(fn (int $id) => [$id => true])->all();
             $cards = [];
             foreach ($this->tasksWithReviews($learning, $reviews, $methods) as [$item, $method, $kind]) {
-                $cards[] = $this->card(count($cards) + 1, $item, $method, $kind, $options, $familiar);
+                $cards[] = $this->card(count($cards) + 1, $item, $method, $kind, $options, $familiar, $settings['show_illustrations']);
             }
 
             $session = $user->studySessions()->make(['mode' => $mode ?? 'methods', 'cards' => $cards]);
@@ -96,7 +97,8 @@ final class PrepareStudySession
             $now = now();
             foreach ($active->reject(fn (UserWordProgress $item) => $item->exists)->chunk(200) as $newWords) {
                 $user->wordProgress()->insert($newWords->map(fn (UserWordProgress $item) => [
-                    'user_id' => $user->id, 'word_id' => $item->word_id, 'created_at' => $now, 'updated_at' => $now,
+                    'user_id' => $user->id, 'word_id' => $item->word_id,
+                    'translation_id' => $item->translation_id, 'created_at' => $now, 'updated_at' => $now,
                 ])->all());
             }
 
@@ -129,10 +131,8 @@ final class PrepareStudySession
 
     private function legacyLearningWords(User $user, array $methods, ?int $wordLimit): Collection
     {
-        $activeProgress = $user->wordProgress()->forVisibleWords($user)->whereNull('learned_at')->with('word');
-        if ($wordLimit !== null) {
-            $activeProgress->leastShownFirst();
-        }
+        $activeProgress = $user->wordProgress()->forVisibleWords($user)->whereNull('learned_at')->with(['word.translations', 'translation']);
+        $activeProgress->leastShownFirst();
         [$active, $unavailable] = $activeProgress->get()
             ->partition(fn (UserWordProgress $item) => StudyMethod::availableForWord($item->word, $methods) !== []);
         if ($active->isEmpty()) {
@@ -145,10 +145,12 @@ final class PrepareStudySession
             throw ValidationException::withMessages(['words' => $message]);
         }
 
-        return $wordLimit === null ? $active : $this->selectLearningWords($active, $wordLimit, count($methods));
+        $active = $active->unique('word_id')->values();
+
+        return $wordLimit === null ? $active : $this->selectLearningWords($user, $active, $wordLimit, count($methods));
     }
 
-    private function selectLearningWords(Collection $eligible, int $slots, int $methodCount, ?Randomizer $randomizer = null): Collection
+    private function selectLearningWords(User $user, Collection $eligible, int $slots, int $methodCount, ?Randomizer $randomizer = null): Collection
     {
         if ($eligible->count() <= $slots) {
             return $eligible;
@@ -161,16 +163,37 @@ final class PrepareStudySession
 
         $ranked = $eligible->values();
         $prioritySlots = $slots - $randomSlots;
-        $priority = $ranked->take($prioritySlots);
-        $end = $this->randomWindowEnd($ranked, $slots, $randomSlots, $methodCount);
-        $window = $ranked->slice($prioritySlots, $end - $prioritySlots)->all();
-        if (count($window) === $randomSlots) {
-            return $priority->concat($window);
+        $ageSlots = min($randomSlots, (int) ceil($slots / 20));
+        $oldest = $this->oldestOmittedWords($user, $ranked->skip($prioritySlots), $ageSlots);
+        $selected = $ranked->take($prioritySlots)->concat($oldest);
+        $remainingRandomSlots = $randomSlots - $oldest->count();
+        if ($remainingRandomSlots === 0) {
+            return $selected;
         }
 
-        $keys = ($randomizer ?? $this->randomizer)->pickArrayKeys($window, $randomSlots);
+        // Keep the original ranked window and cutoff for the random draw.
+        $end = $this->randomWindowEnd($ranked, $slots, $randomSlots, $methodCount);
+        $window = $ranked->slice($prioritySlots, $end - $prioritySlots)->whereNotInStrict('translation_id', $oldest->pluck('translation_id'))->all();
+        if (count($window) === $remainingRandomSlots) {
+            return $selected->concat($window);
+        }
 
-        return $priority->concat(array_intersect_key($window, array_flip($keys)));
+        $keys = ($randomizer ?? $this->randomizer)->pickArrayKeys($window, $remainingRandomSlots);
+
+        return $selected->concat(array_intersect_key($window, array_flip($keys)));
+    }
+
+    private function oldestOmittedWords(User $user, Collection $eligible, int $slots): Collection
+    {
+        $recent = StudyHistory::recentTranslationIds($user, 3);
+        if ($recent === null) {
+            return collect();
+        }
+
+        return $eligible->filter(fn (UserWordProgress $item) => $item->shown_count > 0
+                && $item->last_shown_at !== null && ! isset($recent[$item->translation_id]))
+            ->sortBy(fn (UserWordProgress $item) => [$item->last_shown_at, $item->word_id, $item->translation_id])
+            ->take($slots);
     }
 
     private function randomSlots(int $slots): int
@@ -206,15 +229,19 @@ final class PrepareStudySession
         Randomizer $randomizer,
     ): array {
         $candidates = $this->catalogSelection->candidates($user, $catalog, $methods, $wordLimit);
+        $candidates['learning'] = $candidates['learning']->whereNotIn('word_id', $candidates['new']->pluck('word_id'))->values();
         $candidateCount = $candidates['new']->count() + $candidates['learning']->count() + $candidates['other']->count();
         $learningCount = min($candidateCount, $wordLimit ?? $candidateCount);
         $newCount = min($learningCount, $candidates['new']->count());
         $learningSlots = min($learningCount - $newCount, $candidates['learning']->count());
         $otherCount = $learningCount - $newCount - $learningSlots;
         $methodCount = count($methods);
-        $active = $candidates['new']->take($newCount)
-            ->concat($this->selectLearningWords($candidates['learning'], $learningSlots, $methodCount, $randomizer))
-            ->concat($this->selectLearningWords($candidates['other'], $otherCount, $methodCount, $randomizer));
+        $selected = $catalog['selected_translation_ids'] ?? [];
+        $manual = $candidates['learning']->whereIn('translation_id', $selected)->take($learningSlots);
+        $remaining = $candidates['learning']->whereNotIn('translation_id', $manual->pluck('translation_id'))->values();
+        $active = $candidates['new']->take($newCount)->concat($manual)
+            ->concat($this->selectLearningWords($user, $remaining, $learningSlots - $manual->count(), $methodCount, $randomizer))
+            ->concat($this->selectLearningWords($user, $candidates['other'], $otherCount, $methodCount, $randomizer));
 
         $available = $this->methodsByWord($active, $methods);
         $learningTaskCount = $tasksPerWord === TasksPerWord::One ? $learningCount : array_sum(array_map('count', $available));
@@ -243,7 +270,7 @@ final class PrepareStudySession
     private function methodsByWord(Collection $active, array $methods): array
     {
         return $active->mapWithKeys(fn (UserWordProgress $item) => [
-            $item->word_id => StudyMethod::availableForWord($item->word, $methods),
+            $item->translation_id => StudyMethod::availableForWord($item->word, $methods),
         ])->all();
     }
 
@@ -316,7 +343,7 @@ final class PrepareStudySession
         $words = $active->shuffle();
         $taskCounts = array_map('count', $available);
         $finalRound = array_keys($taskCounts, max($taskCounts), strict: true);
-        if ($words->count() > 1 && $finalRound === [$words->last()->word_id]) {
+        if ($words->count() > 1 && $finalRound === [$words->last()->translation_id]) {
             // Put the only word in the final round ahead of the others in the earlier rounds.
             $words->prepend($words->pop());
         }
@@ -329,7 +356,7 @@ final class PrepareStudySession
             $round = 0;
             for ($offset = 0; $offset < $methodCount; $offset++) {
                 $method = $methods[($index + $offset * $roundStep) % $methodCount];
-                if (in_array($method, $available[$item->word_id], true)) {
+                if (in_array($method, $available[$item->translation_id], true)) {
                     $rounds[$round++][] = [$item, $method];
                 }
             }
@@ -357,20 +384,29 @@ final class PrepareStudySession
         string $kind,
         ?AnswerOptions $options,
         array $familiar,
+        bool $showIllustrations,
     ): array {
         $direction = $method->direction();
+        $word = clone $item->word;
+        $word->russian = $direction === Direction::EnglishToRussian
+            ? $word->translations->pluck('russian')->implode(', ')
+            : $item->translation->russian;
         $card = [
             'id' => $id,
+            'translation_id' => $item->translation_id,
             'kind' => $kind,
             'method' => $method->value,
             'direction' => $direction->value,
-            'word' => $item->word->only(['id', 'english', 'russian', 'ipa', 'level', 'audio']),
-            'prompt' => $method === StudyMethod::Listening ? '' : $direction->prompt($item->word),
-            'options' => $method === StudyMethod::Spelling ? [] : $options->for($item->word, $direction, $item->shown_count === 0 ? $familiar : []),
+            'word' => $word->only(['id', 'english', 'russian', 'ipa', 'level', 'audio']),
+            'prompt' => $method === StudyMethod::Listening ? '' : $direction->prompt($word),
+            'options' => $method === StudyMethod::Spelling ? [] : $options->for($word, $direction, $item->shown_count === 0 ? $familiar : []),
             'answer_id' => $item->word_id,
         ];
         if ($method === StudyMethod::Spelling) {
             $card['spelling'] = Spelling::make($item->word->english);
+        }
+        if ($showIllustrations && $method !== StudyMethod::Listening && $item->word->image_url !== null) {
+            $card['word']['image_url'] = $item->word->image_url;
         }
 
         return $card;

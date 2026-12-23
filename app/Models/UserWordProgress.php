@@ -11,7 +11,15 @@ class UserWordProgress extends Model
 {
     protected $table = 'user_word_progress';
 
-    protected $fillable = ['word_id'];
+    protected $fillable = ['word_id', 'translation_id'];
+
+    protected static function booted(): void
+    {
+        static::creating(function (UserWordProgress $progress): void {
+            $progress->translation_id ??= WordTranslation::where('word_id', $progress->word_id)
+                ->where('position', 0)->sole()->id;
+        });
+    }
 
     protected function casts(): array
     {
@@ -29,6 +37,11 @@ class UserWordProgress extends Model
         return $this->belongsTo(Word::class);
     }
 
+    public function translation(): BelongsTo
+    {
+        return $this->belongsTo(WordTranslation::class, 'translation_id');
+    }
+
     public function scopeForVisibleWords(Builder $query, User $user, bool $includeDeleted = false): Builder
     {
         return $query->whereHas('word', fn (Builder $words) => $words->withTrashed($includeDeleted)->visibleTo($user));
@@ -36,7 +49,7 @@ class UserWordProgress extends Model
 
     public function scopeLeastShownFirst(Builder $query): Builder
     {
-        return $query->orderBy('shown_count')->orderBy('last_shown_at')->orderBy('word_id');
+        return $query->orderBy('shown_count')->orderBy('last_shown_at')->orderBy('word_id')->orderBy('translation_id');
     }
 
     public function isAfterStatusChange(CarbonImmutable $time): bool

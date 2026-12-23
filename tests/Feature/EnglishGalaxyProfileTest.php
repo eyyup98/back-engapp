@@ -64,7 +64,10 @@ class EnglishGalaxyProfileTest extends TestCase
 
         $this->postJson(self::PATH, ['token' => 'active-session-token'])->assertAccepted()->assertDontSee('active-session-token');
         $this->runJob(1);
-        $this->getJson(self::PATH)->assertExactJson(['state' => 'succeeded', 'added' => 1, 'downloaded_tracks' => 0]);
+        $this->getJson(self::PATH)->assertExactJson([
+            'state' => 'succeeded', 'added' => 1, 'downloaded_tracks' => 0,
+            'downloaded_images' => 0, 'reused_images' => 0, 'unavailable_images' => 0, 'missing_images' => 1,
+        ]);
         $row = $owner->fresh();
         $this->assertNotSame('active-session-token', $row->getRawOriginal('english_galaxy_token'));
         $this->assertSame('active-session-token', $row->english_galaxy_token);
@@ -72,7 +75,10 @@ class EnglishGalaxyProfileTest extends TestCase
 
         $this->actingAs($row)->postJson(self::PATH)->assertAccepted();
         $this->runJob(2);
-        $this->getJson(self::PATH)->assertExactJson(['state' => 'succeeded', 'added' => 0, 'downloaded_tracks' => 0]);
+        $this->getJson(self::PATH)->assertExactJson([
+            'state' => 'succeeded', 'added' => 0, 'downloaded_tracks' => 0,
+            'downloaded_images' => 0, 'reused_images' => 0, 'unavailable_images' => 0, 'missing_images' => 1,
+        ]);
         $this->assertSame('скоро', Word::shared()->sole()->russian);
         Http::assertSentCount(3);
         $this->assertSame(['Bearer active-session-token'], Http::recorded()[2][0]->header('Authorization'));

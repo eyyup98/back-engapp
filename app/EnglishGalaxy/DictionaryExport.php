@@ -48,6 +48,7 @@ class DictionaryExport
             $tracksById[$id] = $card;
         }
 
+        $images = $this->imageSources($directory);
         $csv = fopen($path, 'rb');
         if ($csv === false) {
             throw new RuntimeException('Не удалось открыть words.csv.');
@@ -76,6 +77,7 @@ class DictionaryExport
                     'transcription' => $row['ipa'],
                     'level' => $row['level'] ?? null,
                     'audio' => $card['audio'],
+                    'image' => $images[$id] ?? null,
                 ];
                 unset($tracksById[$id]);
             }
@@ -91,6 +93,40 @@ class DictionaryExport
         }
 
         return $words;
+    }
+
+    public function imageSources(string $directory): array
+    {
+        $sources = [];
+        foreach (glob($directory.'/pages/*.json') ?: [] as $path) {
+            $contents = file_get_contents($path);
+            if ($contents === false) {
+                throw new RuntimeException('Не удалось прочитать оригинал страницы снимка.');
+            }
+            $words = json_decode($contents, true, flags: JSON_THROW_ON_ERROR)['words'] ?? null;
+            if (! is_array($words) || ! array_is_list($words)) {
+                throw new RuntimeException('В оригинале страницы снимка отсутствует список слов.');
+            }
+            foreach ($words as $word) {
+                $id = filter_var($word['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                if ($id === false || array_key_exists($id, $sources)) {
+                    throw new RuntimeException('В оригиналах снимка есть неверный или повторяющийся ID.');
+                }
+                $sources[$id] = $word['image'] ?? null;
+            }
+        }
+
+        return $sources;
+    }
+
+    public function savedImageSources(): array
+    {
+        $sources = [];
+        foreach ($this->snapshots() as $snapshot) {
+            $sources += $this->imageSources(Storage::disk('local')->path($snapshot));
+        }
+
+        return $sources;
     }
 
     public function levels(string $path): array
@@ -181,15 +217,21 @@ class DictionaryExport
             fclose($csv);
         }
 
-        $snapshots = array_filter($disk->directories(self::SNAPSHOTS), fn (string $path): bool => preg_match('/^\d{8}-\d{6}-[0-9A-HJKMNP-TV-Z]{26}$/D', basename($path)) === 1);
-        rsort($snapshots, SORT_STRING);
-        foreach (array_slice($snapshots, 5) as $oldest) {
+        foreach (array_slice($this->snapshots(), 5) as $oldest) {
             if (! $disk->deleteDirectory($oldest)) {
                 throw new RuntimeException('Снимок сохранён. Не удалось удалить предыдущий снимок.');
             }
         }
 
         return $directory;
+    }
+
+    private function snapshots(): array
+    {
+        $snapshots = array_filter(Storage::disk('local')->directories(self::SNAPSHOTS), fn (string $path): bool => preg_match('/^\d{8}-\d{6}-[0-9A-HJKMNP-TV-Z]{26}$/D', basename($path)) === 1);
+        rsort($snapshots, SORT_STRING);
+
+        return $snapshots;
     }
 
     private function writeRow($stream, array $fields): void

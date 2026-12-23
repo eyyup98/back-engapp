@@ -36,13 +36,13 @@ final class SingleStudyTasks
 
             // Reassign along the best path. Only its last method gains an extra task.
             $counts[$best['end']]++;
-            foreach ($best['path'] as $method => $wordId) {
-                $assigned[$wordId] = $method;
-                $this->queueMoves($queues, $wordId, $method, $scores[$wordId]);
+            foreach ($best['path'] as $method => $translationId) {
+                $assigned[$translationId] = $method;
+                $this->queueMoves($queues, $translationId, $method, $scores[$translationId]);
             }
         }
 
-        return $words->map(fn (UserWordProgress $word) => [$word, StudyMethod::from($assigned[$word->word_id])])
+        return $words->map(fn (UserWordProgress $word) => [$word, StudyMethod::from($assigned[$word->translation_id])])
             ->shuffle()->all();
     }
 
@@ -50,25 +50,25 @@ final class SingleStudyTasks
     {
         $history = [];
         foreach (StudyHistory::presentations($user) as [$card, $presentation]) {
-            $wordId = $card['word']['id'] ?? null;
-            if (! isset($available[$wordId], $presentation['shown_at'])) {
+            $translationId = $card['translation_id'] ?? null;
+            if (! isset($available[$translationId], $presentation['shown_at'])) {
                 continue;
             }
             $method = StudyMethod::forCard($card);
-            if ($method === null || ! in_array($method, $available[$wordId], true)) {
+            if ($method === null || ! in_array($method, $available[$translationId], true)) {
                 continue;
             }
 
             $date = CarbonImmutable::parse($presentation['shown_at']);
             $shownAt = $date->getTimestamp() * 1_000_000 + $date->micro;
-            [$shown, $last] = $history[$wordId][$method->value] ?? [0, $shownAt];
-            $history[$wordId][$method->value] = [$shown + 1, max($last, $shownAt)];
+            [$shown, $last] = $history[$translationId][$method->value] ?? [0, $shownAt];
+            $history[$translationId][$method->value] = [$shown + 1, max($last, $shownAt)];
         }
 
         return $history;
     }
 
-    private function queueMoves(array &$queues, int $wordId, string $from, array $scores): void
+    private function queueMoves(array &$queues, int $translationId, string $from, array $scores): void
     {
         foreach ($scores as $to => $score) {
             if ($to === $from) {
@@ -79,7 +79,7 @@ final class SingleStudyTasks
                 $queues[$from][$to]->setExtractFlags(SplPriorityQueue::EXTR_BOTH);
             }
             $saving = array_map(fn (int $before, int $after) => $before - $after, $scores[$from], $score);
-            $queues[$from][$to]->insert($wordId, $saving);
+            $queues[$from][$to]->insert($translationId, $saving);
         }
     }
 
@@ -110,12 +110,12 @@ final class SingleStudyTasks
             $best = ['path' => $path, 'end' => $method, 'cost' => $cost];
         }
 
-        foreach ($moves[$method] ?? [] as $next => [$wordId, $saving]) {
+        foreach ($moves[$method] ?? [] as $next => [$translationId, $saving]) {
             if (isset($path[$next])) {
                 continue;
             }
             $nextScore = array_map(fn (int $value, int $discount) => $value - $discount, $score, $saving);
-            $this->considerPath($next, $path + [$next => $wordId], $nextScore, $counts, $moves, $best);
+            $this->considerPath($next, $path + [$next => $translationId], $nextScore, $counts, $moves, $best);
         }
     }
 }

@@ -43,7 +43,7 @@ class User extends Authenticatable
     public function resolvedStudySettings(): array
     {
         if ($this->study_settings !== null) {
-            return $this->study_settings + ['tasks_per_word' => TasksPerWord::All->value];
+            return $this->study_settings + ['tasks_per_word' => TasksPerWord::All->value, 'show_illustrations' => true];
         }
 
         $legacyMode = $this->studySessions()->whereIn('mode', ['ru', 'en', 'mixed'])
@@ -53,6 +53,7 @@ class User extends Authenticatable
             'methods' => StudyMethod::fromLegacyMode($legacyMode),
             'accent' => 'en-GB',
             'tasks_per_word' => TasksPerWord::All->value,
+            'show_illustrations' => true,
         ];
     }
 

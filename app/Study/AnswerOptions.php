@@ -46,11 +46,12 @@ final class AnswerOptions
         $answerKey = $this->normalize($answer);
         $excluded = array_fill_keys([
             $answerKey,
+            ...($direction === Direction::EnglishToRussian ? array_map($this->normalize(...), $word->translations->pluck('russian')->all()) : []),
             ...array_map($this->normalize(...), $word->alternate_answers[$language] ?? []),
         ], true);
         $options = [['id' => $word->id, 'text' => $answer]];
 
-        $append = function (iterable $candidates, int $limit) use ($direction, $language, $answerKey, $prompt, &$excluded, &$options): void {
+        $append = function (iterable $candidates, int $limit) use ($word, $direction, $language, $answerKey, $prompt, &$excluded, &$options): void {
             foreach ($candidates as $candidate) {
                 if (count($options) >= $limit) {
                     break;
@@ -59,8 +60,11 @@ final class AnswerOptions
                 $text = $direction->answer($candidate);
                 $key = $this->normalize($text);
                 $alternates = array_map($this->normalize(...), $candidate->alternate_answers[$language] ?? []);
-                if (isset($excluded[$key])
+                $candidateTranslations = array_map($this->normalize(...), $candidate->translations->pluck('russian')->all());
+                if ($candidate->id === $word->id || isset($excluded[$key])
                     || $this->normalize($direction->prompt($candidate)) === $prompt
+                    || ($direction === Direction::RussianToEnglish && in_array($prompt, $candidateTranslations, true))
+                    || ($direction === Direction::EnglishToRussian && array_intersect($candidateTranslations, array_keys($excluded)) !== [])
                     || in_array($answerKey, $alternates, true)) {
                     continue;
                 }

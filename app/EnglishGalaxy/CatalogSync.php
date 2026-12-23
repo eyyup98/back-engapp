@@ -20,6 +20,7 @@ final class CatalogSync
         private DictionaryClient $client,
         private DictionaryExport $export,
         private WordImporter $importer,
+        private Illustrations $illustrations,
     ) {}
 
     public static function lock(?string $owner = null): DatabaseLock
@@ -61,6 +62,12 @@ final class CatalogSync
             throw new RuntimeException('Истекло время обновления словаря.');
         }
 
-        return $this->importer->apply($words, $audioDirectory ?? config('services.english_galaxy.audio_directory'), $lock);
+        $result = $this->importer->apply($words, $audioDirectory ?? config('services.english_galaxy.audio_directory'), $lock);
+        $sources = [];
+        foreach ($words as $word) {
+            $sources[$word['id']] = $word['image'] ?? null;
+        }
+
+        return $result + $this->illustrations->apply($sources, $lock);
     }
 }

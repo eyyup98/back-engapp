@@ -30,6 +30,14 @@ docker compose exec backend php artisan english-galaxy:sync --apply
 
 Without `--apply`, the command saves the snapshot and reports the number of new IDs. With `--from-export`, it reads an existing `words.csv` and `audio.json`. Use `--audio-dir` to supply downloaded MP3s from a read-only mount, or set `ENGLISH_GALAXY_AUDIO_DIRECTORY` to a directory visible to the backend. EngApp reuses valid private recordings and downloads missing tracks. Shared recordings use the existing authenticated audio route and the offline study cache.
 
+The same sync downloads illustrations from the original `image` field. Existing cards can be backfilled using just the saved original pages, matched by English Galaxy ID, with the most recent snapshot taking precedence:
+
+```bash
+docker compose exec backend php artisan english-galaxy:backfill-images
+```
+
+Use `--from-export=/app/storage/app/private/english-galaxy/snapshots/SNAPSHOT` to restrict the backfill to one snapshot. Illustration files are saved in `storage/app/private/english-galaxy-images/` and reused by source URL. Missing and failed images are optional; subsequent syncs retry failed downloads.
+
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
 <p align="center">

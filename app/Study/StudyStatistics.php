@@ -33,7 +33,7 @@ final class StudyStatistics
 
     private const BUCKET = [
         'shown' => 0,
-        'word_ids' => [],
+        'translation_ids' => [],
         'first_shown' => 0,
         'learned' => 0,
         'correct' => 0,
@@ -50,7 +50,7 @@ final class StudyStatistics
             $progress = $this->progress($user, $filters);
             [$history, $days] = $this->aggregateHistory($user, $progress, $since, $timezone);
             $rows = [];
-            foreach ($history as $wordId => $counts) {
+            foreach ($history as $translationId => $counts) {
                 if ($counts['shown_count'] === 0) {
                     continue;
                 }
@@ -65,7 +65,7 @@ final class StudyStatistics
                 }
                 unset($counts['learned_days']);
 
-                $rows[] = $this->row($progress[$wordId], $counts, $now);
+                $rows[] = $this->row($progress[$translationId], $counts, $now);
             }
 
             $ordered = $this->order($rows, $filters['sort'] ?? 'english', $filters['direction'] ?? 'asc');
@@ -90,7 +90,7 @@ final class StudyStatistics
 
     private function progress(User $user, array $filters): Collection
     {
-        $query = $user->wordProgress()->forVisibleWords($user)->with('word:id,english,russian,level,owner_id');
+        $query = $user->wordProgress()->forVisibleWords($user)->with(['word:id,english,russian,level,owner_id', 'translation']);
         $status = $filters['status'] ?? 'all';
         if ($status === 'learning') {
             $query->whereNull('learned_at');
@@ -105,7 +105,7 @@ final class StudyStatistics
                 : $words->shared()->where('level', $section));
         }
 
-        return $query->get()->filter(fn (UserWordProgress $item) => $item->word !== null)->keyBy('word_id');
+        return $query->get()->filter(fn (UserWordProgress $item) => $item->word !== null)->keyBy('translation_id');
     }
 
     private function aggregateHistory(User $user, Collection $progress, ?CarbonImmutable $since, string $timezone): array
@@ -116,14 +116,14 @@ final class StudyStatistics
         }
 
         foreach (StudyHistory::presentations($user) as [$card, $presentation]) {
-            $wordId = $card['word']['id'] ?? null;
-            if ($wordId === null || ! $progress->has($wordId)) {
+            $translationId = $card['translation_id'] ?? null;
+            if ($translationId === null || ! $progress->has($translationId)) {
                 continue;
             }
 
             $shownAt = CarbonImmutable::parse($presentation['shown_at'])->setTimezone($timezone);
             $review = $card['kind'] === 'review';
-            $counts = $words[$wordId] ?? self::WORD_COUNTS;
+            $counts = $words[$translationId] ?? self::WORD_COUNTS;
             $counts['first_shown_at'] = min($counts['first_shown_at'] ?? $shownAt, $shownAt);
             $counts['last_shown_at'] = max($counts['last_shown_at'] ?? $shownAt, $shownAt);
             if ($review) {
@@ -141,11 +141,11 @@ final class StudyStatistics
             if ($since === null || $shownAt->greaterThanOrEqualTo($since)) {
                 $day = $shownAt->toDateString();
                 $days[$day] ??= self::BUCKET;
-                $days[$day]['word_ids'][$wordId] = true;
+                $days[$day]['translation_ids'][$translationId] = true;
                 $this->recordPresentation($counts, $days[$day], $shownAt, $card, $presentation, $review);
             }
 
-            $words[$wordId] = $counts;
+            $words[$translationId] = $counts;
         }
 
         return [$words, $days];
@@ -181,8 +181,9 @@ final class StudyStatistics
 
         return [
             'id' => $word->id,
+            'translation_id' => $progress->translation_id,
             'english' => $word->english,
-            'russian' => $word->russian,
+            'russian' => $progress->translation->russian,
             'section' => $word->is_personal ? 'mine' : $word->level,
             'status' => $learned === null ? 'learning' : 'learned',
             'added_at' => $progress->created_at?->toISOString(),
@@ -237,8 +238,8 @@ final class StudyStatistics
 
     private function bucket(string $date, array $counts): array
     {
-        $words = count($counts['word_ids']);
-        unset($counts['word_ids']);
+        $words = count($counts['translation_ids']);
+        unset($counts['translation_ids']);
 
         return ['date' => $date, 'words' => $words, ...$counts];
     }
@@ -267,7 +268,7 @@ final class StudyStatistics
                 default => $a[$field] <=> $b[$field],
             };
 
-            return ($direction === 'desc' ? -$comparison : $comparison) ?: $a['id'] <=> $b['id'];
+            return ($direction === 'desc' ? -$comparison : $comparison) ?: [$a['id'], $a['translation_id']] <=> [$b['id'], $b['translation_id']];
         });
 
         return $rows;

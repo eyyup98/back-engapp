@@ -30,7 +30,8 @@ final class SaveStudySession
             $cards = collect($session->cards)->keyBy('id');
             $progress = $user->wordProgress()->forVisibleWords($user, includeDeleted: true)
                 ->whereIn('word_id', $cards->pluck('word.id')->unique())
-                ->get()->keyBy('word_id');
+                ->get()->keyBy('translation_id');
+            $primary = StudyHistory::primaryTranslationIds();
             $summary = [
                 'session_id' => $session->id,
                 'reason' => $history['reason'],
@@ -50,17 +51,18 @@ final class SaveStudySession
                     $this->invalid($field.'.card_id', 'Cards must be presented once and in the order of the session.');
                 }
 
-                $item = $progress->get($card['word']['id']);
-                if ($item === null) {
+                $translationId = $card['translation_id'] ?? $primary[$card['word']['id']] ?? null;
+                $item = $progress->get($translationId);
+                if ($item === null || $item->word_id !== $card['word']['id']) {
                     $this->invalid($field.'.card_id', 'This word is unavailable.');
                 }
-                if (isset($learnedWords[$item->word_id])) {
+                if (isset($learnedWords[$item->translation_id])) {
                     $this->invalid($field.'.card_id', 'Skip remaining cards after marking a word as learned.');
                 }
 
                 $this->apply($item, $card, $presentation, $field, $summary);
                 if (($presentation['action']['type'] ?? null) === 'learned') {
-                    $learnedWords[$item->word_id] = true;
+                    $learnedWords[$item->translation_id] = true;
                 }
                 $previousCard = $presentation['card_id'];
             }

@@ -43,6 +43,10 @@ class SyncEnglishGalaxy extends Command
                 if ($this->option('apply')) {
                     $result = $sync->apply($words, $lock, $this->option('audio-dir'));
                     $this->info(sprintf('Добавлено слов: %d. Скачано дорожек: %d.', $result['added'], $result['downloaded_tracks']));
+                    $this->info(sprintf(
+                        'Иллюстрации: скачано %d, переиспользовано %d, недоступно %d, без ссылки %d.',
+                        $result['downloaded_images'], $result['reused_images'], $result['unavailable_images'], $result['missing_images'],
+                    ));
                 } else {
                     $this->info(sprintf('Новых ID: %d.', $importer->countNew($words)));
                 }

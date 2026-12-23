@@ -20,7 +20,8 @@ class SavePersonalWord
     {
         $pair = Arr::only($fields, ['english', 'russian']);
         $word = $user->personalWords()->withTrashed()->where($pair)->first()
-            ?? Word::shared()->where($pair)->first()
+            ?? Word::shared()->where('english', $pair['english'])
+                ->whereHas('translations', fn ($query) => $query->where('russian', $pair['russian']))->first()
             ?? $user->personalWords()->create($fields);
 
         if ($word->trashed()) {
